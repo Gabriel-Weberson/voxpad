@@ -242,29 +242,54 @@ function cleanAudioDeviceList(rawList) {
 }
 
 /**
- * Prevents MMVCServerSIO from crashing on boot due to stale PortAudio device IDs or
- * auto-started serverAudioStated saved in stored_setting.json before a Windows reboot.
+ * Prevents MMVCServerSIO v1.5.3.18a from crashing/hanging on boot due to:
+ * 1) Stale PortAudio device IDs or serverAudioStated=1 in stored_setting.json after reboot.
+ * 2) Incompatible RVC v2 .index files crashing faiss ("Loading index..." infinite hang) in model_dir/<slot>/params.json.
  */
 function sanitizeStoredSettings(rvcDir) {
   const settingsPath = path.join(rvcDir, 'stored_setting.json');
-  if (!fs.existsSync(settingsPath)) return;
-  try {
-    const raw = fs.readFileSync(settingsPath, 'utf-8');
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      // Keep user's model slot & pitch, but clear volatile audio stream/device flags that crash boot
-      parsed.serverAudioStated = 0;
-      parsed.enableServerAudio = 0;
-      parsed.serverInputDeviceId = -1;
-      parsed.serverOutputDeviceId = -1;
-      parsed.serverMonitorDeviceId = -1;
-      fs.writeFileSync(settingsPath, JSON.stringify(parsed, null, 2), 'utf-8');
-    }
-  } catch {
-    // Corrupted JSON — remove so MMVCServerSIO recreates cleanly
+  if (fs.existsSync(settingsPath)) {
     try {
-      fs.rmSync(settingsPath, { force: true });
-    } catch {}
+      const raw = fs.readFileSync(settingsPath, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        parsed.serverAudioStated = 0;
+        parsed.enableServerAudio = 0;
+        parsed.serverInputDeviceId = -1;
+        parsed.serverOutputDeviceId = -1;
+        parsed.serverMonitorDeviceId = -1;
+        parsed.indexRatio = 0;
+        fs.writeFileSync(settingsPath, JSON.stringify(parsed, null, 2), 'utf-8');
+      }
+    } catch {
+      try {
+        fs.rmSync(settingsPath, { force: true });
+      } catch {}
+    }
+  }
+
+  // Clear indexFile references inside model_dir/*/params.json (keeping .index files intact on disk)
+  // because W-Okada 1.5.3.18a's bundled faiss hangs indefinitely on newer RVC v2 index files.
+  const modelDir = path.join(rvcDir, 'model_dir');
+  if (fs.existsSync(modelDir)) {
+    try {
+      for (const ent of fs.readdirSync(modelDir, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        const paramsPath = path.join(modelDir, ent.name, 'params.json');
+        if (!fs.existsSync(paramsPath)) continue;
+        try {
+          const params = JSON.parse(fs.readFileSync(paramsPath, 'utf-8'));
+          if (params && params.indexFile) {
+            params.indexFile = '';
+            fs.writeFileSync(paramsPath, JSON.stringify(params, null, 2), 'utf-8');
+          }
+        } catch {
+          // Ignore malformed slot params
+        }
+      }
+    } catch {
+      // Ignore permission errors
+    }
   }
 }
 
