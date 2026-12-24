@@ -109,37 +109,53 @@ function buildRvcArgs(rvcDir) {
 
 /**
  * Hides the white "voice-changer-native-client" Electron wrapper window spawned by
- * MMVCServerSIO.exe using Win32 ShowWindow(SW_HIDE), keeping MMVCServerSIO alive in background!
+ * MMVCServerSIO.exe using Win32 EnumWindows + ShowWindow(SW_HIDE) via UTF-16LE Base64
+ * EncodedCommand (immune to shell quoting bugs), keeping MMVCServerSIO alive in background!
  */
-function hideNativeClientWindowInBackground() {
+export function hideNativeClientWindowInBackground(durationSec = 45) {
   if (process.platform !== 'win32') return;
-  const ps = `
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public static class WinHider {
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-}
-"@
-$end = (Get-Date).AddSeconds(35)
-$hidden = $false
-while ((Get-Date) -lt $end) {
-  $procs = Get-Process | Where-Object { $_.MainWindowTitle -like "*voice-changer-native-client*" -or $_.ProcessName -like "*native-client*" -or $_.ProcessName -eq "MMVCServerSIO" }
-  foreach ($p in $procs) {
-    if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
-      [WinHider]::ShowWindow($p.MainWindowHandle, 0) | Out-Null
-      $hidden = $true
-    }
-  }
-  if ($hidden) { Start-Sleep -Milliseconds 1200 } else { Start-Sleep -Milliseconds 250 }
-}
-`;
+  const ps = [
+    '$code = @"',
+    'using System;',
+    'using System.Text;',
+    'using System.Runtime.InteropServices;',
+    'public static class VoxWinHider {',
+    '  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);',
+    '  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);',
+    '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);',
+    '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
+    '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
+    '  public static int HideMatching(string needle) {',
+    '    int hidden = 0;',
+    '    EnumWindows((hWnd, lParam) => {',
+    '      if (!IsWindowVisible(hWnd)) return true;',
+    '      var sb = new StringBuilder(256);',
+    '      GetWindowText(hWnd, sb, sb.Capacity);',
+    '      if (sb.ToString().IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) {',
+    '        ShowWindow(hWnd, 0);',
+    '        hidden++;',
+    '      }',
+    '      return true;',
+    '    }, IntPtr.Zero);',
+    '    return hidden;',
+    '  }',
+    '}',
+    '"@',
+    'Add-Type -TypeDefinition $code',
+    `$end = (Get-Date).AddSeconds(${Math.max(5, Number(durationSec) || 45)})`,
+    'while ((Get-Date) -lt $end) {',
+    '  [VoxWinHider]::HideMatching("voice-changer-native-client") | Out-Null',
+    '  Start-Sleep -Milliseconds 200',
+    '}'
+  ].join('\r\n');
+
+  const encoded = Buffer.from(ps, 'utf16le').toString('base64');
   try {
-    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], {
-      windowsHide: true,
-      stdio: 'ignore',
-      detached: true
-    }).unref();
+    spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+      { windowsHide: true, stdio: 'ignore', detached: true }
+    ).unref();
   } catch {
     // Ignore
   }
@@ -339,9 +355,10 @@ export class RvcBridge {
   }
 
   async startEngine() {
-    // Already running externally or internally? Just connect!
+    // Already running externally or internally? Just connect and hide native wrapper!
     const existing = await this.fetchInfo(1500);
     if (existing) {
+      hideNativeClientWindowInBackground(6);
       this.starting = false;
       this.lastError = null;
       return this.getStatus();
