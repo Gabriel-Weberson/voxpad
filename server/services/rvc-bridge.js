@@ -268,19 +268,35 @@ function sanitizeStoredSettings(rvcDir) {
     }
   }
 
-  // Clear indexFile references inside model_dir/*/params.json (keeping .index files intact on disk)
-  // because W-Okada 1.5.3.18a's bundled faiss hangs indefinitely on newer RVC v2 index files.
+  // Safely disable incompatible RVC v2 .index files (*.index -> *.index.disabled) and clear
+  // params.json references so W-Okada 1.5.3.18a's faiss never hangs on "Loading index...".
   const modelDir = path.join(rvcDir, 'model_dir');
   if (fs.existsSync(modelDir)) {
     try {
       for (const ent of fs.readdirSync(modelDir, { withFileTypes: true })) {
         if (!ent.isDirectory()) continue;
-        const paramsPath = path.join(modelDir, ent.name, 'params.json');
+        const slotDir = path.join(modelDir, ent.name);
+        try {
+          for (const f of fs.readdirSync(slotDir)) {
+            if (f.toLowerCase().endsWith('.index')) {
+              const from = path.join(slotDir, f);
+              const to = `${from}.disabled`;
+              if (!fs.existsSync(to)) {
+                fs.renameSync(from, to);
+              }
+            }
+          }
+        } catch {
+          // Ignore locked files
+        }
+
+        const paramsPath = path.join(slotDir, 'params.json');
         if (!fs.existsSync(paramsPath)) continue;
         try {
           const params = JSON.parse(fs.readFileSync(paramsPath, 'utf-8'));
-          if (params && params.indexFile) {
+          if (params && (params.indexFile || params.index_file)) {
             params.indexFile = '';
+            if (params.index_file !== undefined) params.index_file = '';
             fs.writeFileSync(paramsPath, JSON.stringify(params, null, 2), 'utf-8');
           }
         } catch {
