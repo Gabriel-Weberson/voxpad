@@ -1094,7 +1094,48 @@ input[type="color"] { width: 100%; height: 36px; background: #0a0d14; border: 1p
 .file-picker-box:hover, .file-picker-box.drag-active { border-color: var(--cyan); background: rgba(6, 182, 212, 0.08); }
 .file-picker-title { font-size: 0.82rem; font-weight: 700; color: var(--text); word-break: break-word; }
 .file-picker-sub { font-size: 0.7rem; color: var(--text-muted); }
-.audio-preview-wrap audio { width: 100%; height: 36px; }
+.trimmer-box {
+  background: #0b0e16;
+  border: 1px solid var(--border-bright);
+  border-radius: 10px;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trimmer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.trimmer-head strong {
+  font-size: 0.8rem;
+}
+#trimWaveformCanvas {
+  width: 100%;
+  height: 86px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  cursor: ew-resize;
+  touch-action: none;
+  display: block;
+}
+.trimmer-hint {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+.trimmer-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.trimmer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .modal-footer { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 
 .toast {

@@ -106,6 +106,85 @@ function buildRvcArgs(rvcDir) {
   }
 }
 
+/**
+ * Deduplicates PortAudio devices across Windows host APIs (MME, DirectSound, WASAPI, WDM-KS).
+ * Prefers Windows DirectSound (handles mismatched USB/VB-Cable sample rates automatically in
+ * W-Okada server mode without silent failures), falling back to WASAPI/MME only if absent.
+ */
+function cleanAudioDeviceList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+
+  const isJunk = (name) =>
+    /mapeador de som|sound mapper|driver de som prim|primary sound|wdm-ks|virtual desktop|steam streaming/i.test(
+      name || ''
+    );
+
+  const apiScore = (hostApi) => {
+    const h = (hostApi || '').toLowerCase();
+    if (h.includes('directsound')) return 3;
+    if (h.includes('wasapi')) return 2;
+    if (h.includes('mme')) return 1;
+    return 0; // Skip WDM-KS (unstable)
+  };
+
+  // Canonical key to collapse truncated MME names & duplicates
+  const canonicalKey = (name) => {
+    const clean = (name || '')
+      .replace(/\s*\([^)]*wasapi[^)]*\)/gi, '')
+      .replace(/\s*\([^)]*directsound[^)]*\)/gi, '')
+      .replace(/\s*\([^)]*mme[^)]*\)/gi, '')
+      .trim()
+      .toLowerCase();
+    if (/cable input|cable in 16ch/i.test(clean)) return 'vb-cable-input';
+    if (/cable output/i.test(clean)) return 'vb-cable-output';
+    if (/voicemeeter input/i.test(clean)) return 'voicemeeter-input';
+    if (/voicemeeter output/i.test(clean)) return 'voicemeeter-output';
+    return clean.slice(0, 26);
+  };
+
+  const friendlyLabel = (name) => {
+    const n = (name || '').trim();
+    if (/cable input|cable in 16ch/i.test(n)) return 'Cabo Virtual (VB-Cable Input)';
+    if (/cable output/i.test(n)) return 'Cabo Virtual (VB-Cable Output)';
+    return n;
+  };
+
+  const bestByKey = new Map();
+  for (const d of rawList) {
+    if (!d || !d.name || isJunk(d.name)) continue;
+    const score = apiScore(d.hostAPI);
+    if (score === 0) continue;
+
+    // Prefer CABLE Input (2ch stereo) over CABLE In 16ch when both exist in DirectSound
+    const bonus = /cable input/i.test(d.name) && !/16ch/i.test(d.name) ? 0.5 : 0;
+    const totalScore = score + bonus;
+
+    const key = canonicalKey(d.name);
+    const prev = bestByKey.get(key);
+    if (!prev || totalScore > prev.totalScore) {
+      bestByKey.set(key, {
+        index: d.index,
+        name: friendlyLabel(d.name),
+        rawName: d.name,
+        hostAPI: d.hostAPI || '',
+        totalScore
+      });
+    }
+  }
+
+  return [...bestByKey.values()]
+    .map(({ totalScore, ...rest }) => rest)
+    .sort((a, b) => {
+      // Put VB-Cable and USB Audio headsets first, HDMI monitors last
+      const rank = (x) => {
+        if (/cabo virtual|voicemeeter/i.test(x.name)) return 0;
+        if (/usb|headset|headphone|fone|microfone|alto-falantes/i.test(x.name) && !/nvidia|amd|monitor|ultrawide|odyssey/i.test(x.name)) return 1;
+        return 2;
+      };
+      return rank(a) - rank(b);
+    });
+}
+
 export class RvcBridge {
   constructor() {
     this.proc = null;
@@ -177,21 +256,8 @@ export class RvcBridge {
       ? raw.gpus.map((g) => ({ id: g.id, name: g.name || `GPU ${g.id}`, memory: g.memory || 0 }))
       : [];
 
-    const inputDevices = Array.isArray(raw.serverAudioInputDevices)
-      ? raw.serverAudioInputDevices.map((d) => ({
-          index: d.index,
-          name: d.name,
-          hostAPI: d.hostAPI || ''
-        }))
-      : [];
-
-    const outputDevices = Array.isArray(raw.serverAudioOutputDevices)
-      ? raw.serverAudioOutputDevices.map((d) => ({
-          index: d.index,
-          name: d.name,
-          hostAPI: d.hostAPI || ''
-        }))
-      : [];
+    const inputDevices = cleanAudioDeviceList(raw.serverAudioInputDevices);
+    const outputDevices = cleanAudioDeviceList(raw.serverAudioOutputDevices);
 
     return {
       running: Boolean(raw.serverAudioStated) && Boolean(raw.enableServerAudio),
@@ -338,11 +404,44 @@ export class RvcBridge {
   }
 
   async updateMany(settingsObj) {
+    const entries = Object.entries(settingsObj || {}).filter(([, v]) => v !== undefined && v !== null);
+    if (entries.length === 0) {
+      return this.normalizeInfo(await this.fetchInfo(2500));
+    }
+
+    // If changing server audio devices while already running, restart serverAudioStated cleanly
+    // so PortAudio/DirectSound actually opens the newly selected monitor/output stream!
+    const changesDevice = entries.some(([k]) =>
+      ['serverInputDeviceId', 'serverOutputDeviceId', 'serverMonitorDeviceId'].includes(k)
+    );
+    const explicitStateEntry = entries.find(([k]) => k === 'serverAudioStated');
+
+    let needRestartAfter = false;
+    if (changesDevice && !explicitStateEntry) {
+      const current = await this.fetchInfo(1800);
+      if (current && Number(current.serverAudioStated) === 1) {
+        await this.updateSetting('serverAudioStated', 0);
+        needRestartAfter = true;
+      }
+    }
+
+    // Apply all non-start settings first, then apply serverAudioStated last
     let lastRaw = null;
-    for (const [key, val] of Object.entries(settingsObj || {})) {
-      if (val === undefined || val === null) continue;
+    for (const [key, val] of entries) {
+      if (key === 'serverAudioStated') continue;
       lastRaw = await this.updateSetting(key, val);
     }
+
+    if (explicitStateEntry) {
+      // If turning ON, ensure clean restart if devices also changed
+      if (Number(explicitStateEntry[1]) === 1 && changesDevice) {
+        await this.updateSetting('serverAudioStated', 0).catch(() => {});
+      }
+      lastRaw = await this.updateSetting('serverAudioStated', explicitStateEntry[1]);
+    } else if (needRestartAfter) {
+      lastRaw = await this.updateSetting('serverAudioStated', 1);
+    }
+
     const raw = lastRaw || (await this.fetchInfo(2500));
     return this.normalizeInfo(raw);
   }

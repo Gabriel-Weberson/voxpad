@@ -1,5 +1,6 @@
 import { VoxAudioEngine } from './audio-engine.js';
 import { SpatialRadar } from './radar-canvas.js';
+import { AudioTrimmer } from './audio-trimmer.js';
 
 const STORAGE_KEY = 'voxpad.prefs.v3';
 
@@ -174,7 +175,14 @@ const el = {
   uploadFileInput: document.getElementById('uploadFileInput'),
   uploadFileLabel: document.getElementById('uploadFileLabel'),
   uploadPreviewWrap: document.getElementById('uploadPreviewWrap'),
-  uploadAudioPreview: document.getElementById('uploadAudioPreview'),
+  trimWaveformCanvas: document.getElementById('trimWaveformCanvas'),
+  trimStartSlider: document.getElementById('trimStartSlider'),
+  trimEndSlider: document.getElementById('trimEndSlider'),
+  trimStartLabel: document.getElementById('trimStartLabel'),
+  trimEndLabel: document.getElementById('trimEndLabel'),
+  trimDurationLabel: document.getElementById('trimDurationLabel'),
+  btnTrimPreview: document.getElementById('btnTrimPreview'),
+  btnTrimReset: document.getElementById('btnTrimReset'),
   uploadPadName: document.getElementById('uploadPadName'),
   uploadPadCategory: document.getElementById('uploadPadCategory'),
   uploadPadColor: document.getElementById('uploadPadColor'),
@@ -428,8 +436,8 @@ function renderRvcUI() {
     card.classList.toggle('active', matchF0 && matchChunk);
   }
 
-  // Self-monitor switch
-  const monOn = info.serverMonitorDeviceId >= 0;
+  // Self-monitor switch (only ON when engine is live AND monitor device is active)
+  const monOn = Boolean(info.running && info.serverMonitorDeviceId >= 0);
   el.btnRvcMonitorToggle.className = `switch-btn ${monOn ? 'on' : 'off'}`;
   el.btnRvcMonitorToggle.setAttribute('aria-pressed', String(monOn));
   el.btnRvcMonitorToggle.querySelector('.switch-text').textContent = monOn ? 'ON' : 'OFF';
@@ -457,15 +465,20 @@ function renderRvcUI() {
     }
   }
 
-  // Populate RVC Audio Devices (only rebuild if option count changed to avoid flickering dropdowns)
-  populateRvcDeviceSelect(el.selectRvcInput, info.inputDevices, info.serverInputDeviceId, 'Selecione seu Microfone');
-  populateRvcDeviceSelect(el.selectRvcOutput, info.outputDevices, info.serverOutputDeviceId, 'Selecione CABLE In 16ch');
-  populateRvcDeviceSelect(
-    el.selectRvcMonitorDevice,
-    info.outputDevices,
-    info.serverMonitorDeviceId >= 0 ? info.serverMonitorDeviceId : findBestHeadphoneIndex(info.outputDevices),
-    'Selecione seu Fone'
-  );
+  // Populate RVC Audio Devices with smart auto-defaults (USB Mic, VB-Cable Output, USB Headset Monitor)
+  const bestIn = info.inputDevices.some((d) => d.index === info.serverInputDeviceId)
+    ? info.serverInputDeviceId
+    : findBestMicIndex(info.inputDevices);
+  const bestOut = info.outputDevices.some((d) => d.index === info.serverOutputDeviceId)
+    ? info.serverOutputDeviceId
+    : findBestCableIndex(info.outputDevices);
+  const bestMon = info.serverMonitorDeviceId >= 0 && info.outputDevices.some((d) => d.index === info.serverMonitorDeviceId)
+    ? info.serverMonitorDeviceId
+    : findBestHeadphoneIndex(info.outputDevices);
+
+  populateRvcDeviceSelect(el.selectRvcInput, info.inputDevices, bestIn, 'Selecione seu Microfone');
+  populateRvcDeviceSelect(el.selectRvcOutput, info.outputDevices, bestOut, 'Selecione o Cabo Virtual');
+  populateRvcDeviceSelect(el.selectRvcMonitorDevice, info.outputDevices, bestMon, 'Selecione seu Fone');
 }
 
 function populateRvcDeviceSelect(selectEl, devices, currentId, placeholder) {
@@ -479,33 +492,43 @@ function populateRvcDeviceSelect(selectEl, devices, currentId, placeholder) {
     for (const d of devices) {
       const opt = document.createElement('option');
       opt.value = String(d.index);
-      const isCable = isVirtualCableLabel(d.name);
-      opt.textContent = `${isCable ? '★ ' : ''}${d.name}${d.hostAPI ? ` (${d.hostAPI})` : ''}`;
+      const isCable = /cabo virtual|cable in|cable input|voicemeeter/i.test(d.name);
+      opt.textContent = `${isCable ? '★ ' : ''}${d.name}`;
       selectEl.appendChild(opt);
     }
     selectEl.dataset.sig = sig;
   }
-  if (currentId !== undefined && currentId >= 0) {
+  if (currentId !== undefined && currentId >= 0 && devices.some((d) => d.index === currentId)) {
     selectEl.value = String(currentId);
   }
 }
 
+function isMonitorHdmiLabel(name) {
+  return /nvidia high definition|amd high definition|ultrawide|odyssey|hdmi|displayport|monitor/i.test(name || '');
+}
+
 function findBestCableIndex(devices) {
-  const cable = devices.find((d) => /cable in|cable input/i.test(d.name) && /wasapi/i.test(d.hostAPI)) ||
-                devices.find((d) => /cable in|cable input/i.test(d.name));
+  const cable = devices.find((d) => /cabo virtual|cable in|cable input|voicemeeter/i.test(d.name));
   return cable ? cable.index : -1;
 }
 
 function findBestHeadphoneIndex(devices) {
-  const hp = devices.find((d) => !isVirtualCableLabel(d.name) && /wasapi/i.test(d.hostAPI)) ||
-             devices.find((d) => !isVirtualCableLabel(d.name));
-  return hp ? hp.index : -1;
+  const notCable = (d) => !/cabo virtual|cable in|cable input|voicemeeter/i.test(d.name);
+  // Strongly prefer real USB headset / speakers over HDMI monitor audio!
+  const usbHeadset = devices.find((d) => notCable(d) && !isMonitorHdmiLabel(d.name) && /usb|headset|headphone|fone|alto-falantes|realtek/i.test(d.name));
+  if (usbHeadset) return usbHeadset.index;
+  const nonHdmi = devices.find((d) => notCable(d) && !isMonitorHdmiLabel(d.name));
+  if (nonHdmi) return nonHdmi.index;
+  const fallback = devices.find(notCable);
+  return fallback ? fallback.index : -1;
 }
 
 function findBestMicIndex(devices) {
-  const mic = devices.find((d) => !isVirtualCableLabel(d.name) && /wasapi/i.test(d.hostAPI)) ||
-              devices.find((d) => !isVirtualCableLabel(d.name));
-  return mic ? mic.index : -1;
+  const notCable = (d) => !/cabo virtual|cable in|cable input|cable output|voicemeeter/i.test(d.name);
+  const usbMic = devices.find((d) => notCable(d) && /usb|microfone|mic|headset|realtek/i.test(d.name));
+  if (usbMic) return usbMic.index;
+  const fallback = devices.find(notCable);
+  return fallback ? fallback.index : -1;
 }
 
 async function applyRvcSettings(patch, toastMsg = '') {
@@ -555,12 +578,18 @@ async function toggleRvcVoiceLive() {
       }
 
       const info = state.rvc.info;
-      const inId = info.serverInputDeviceId >= 0 ? info.serverInputDeviceId : findBestMicIndex(info.inputDevices);
-      const outId = info.serverOutputDeviceId >= 0 ? info.serverOutputDeviceId : findBestCableIndex(info.outputDevices);
+      const chosenIn = Number(el.selectRvcInput.value);
+      const chosenOut = Number(el.selectRvcOutput.value);
+      const inId = chosenIn >= 0 ? chosenIn : findBestMicIndex(info.inputDevices);
+      const outId = chosenOut >= 0 ? chosenOut : findBestCableIndex(info.outputDevices);
 
       const patch = {
         enableServerAudio: 1,
         passThrough: false,
+        silentThreshold: 0.00001,
+        serverInputAudioGain: 1,
+        serverOutputAudioGain: 1,
+        serverMonitorAudioGain: 1,
         serverAudioStated: 1
       };
       if (inId >= 0) patch.serverInputDeviceId = inId;
@@ -701,14 +730,34 @@ async function ensureAudioReady({ silent = false } = {}) {
   return running;
 }
 
+function dedupeBrowserDevices(devices) {
+  const seen = new Set();
+  const clean = [];
+  for (const d of devices) {
+    if (d.deviceId === 'communications') continue;
+    const rawLabel = (d.label || '').trim();
+    const stripped = rawLabel.replace(/^(Padrão|Default|Comunicações|Communications)\s*-\s*/i, '');
+    if (d.deviceId === 'default' && devices.some((o) => o.deviceId !== 'default' && o.label === stripped)) {
+      continue;
+    }
+    const key = (stripped || d.deviceId).toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push({ deviceId: d.deviceId, label: stripped || rawLabel || `Dispositivo (${d.deviceId.slice(0, 6)})` });
+  }
+  return clean;
+}
+
 async function refreshDevices() {
-  const { inputs, outputs } = await engine.listDevices();
+  const raw = await engine.listDevices();
+  const inputs = dedupeBrowserDevices(raw.inputs);
+  const outputs = dedupeBrowserDevices(raw.outputs);
 
   el.selectMicInput.innerHTML = '';
   for (const d of inputs) {
     const opt = document.createElement('option');
     opt.value = d.deviceId;
-    opt.textContent = d.label || `Microfone (${d.deviceId.slice(0, 6)})`;
+    opt.textContent = d.label;
     el.selectMicInput.appendChild(opt);
   }
   if (state.prefs.micInputId && inputs.some((d) => d.deviceId === state.prefs.micInputId)) {
@@ -726,7 +775,7 @@ async function refreshDevices() {
     const opt = document.createElement('option');
     opt.value = d.deviceId;
     const isVirtual = isVirtualCableLabel(d.label);
-    opt.textContent = `${isVirtual ? '★ ' : ''}${d.label || `Saída (${d.deviceId.slice(0, 6)})`}`;
+    opt.textContent = `${isVirtual ? '★ ' : ''}${d.label}`;
     el.selectVirtualOut.appendChild(opt);
     if (isVirtual && !autoVirtualId) autoVirtualId = d.deviceId;
   }
@@ -737,12 +786,13 @@ async function refreshDevices() {
   el.selectMonitorOut.innerHTML = '';
   const defOpt = document.createElement('option');
   defOpt.value = '';
-  defOpt.textContent = 'Saída Padrão do Windows (Seu Fone)';
+  defOpt.textContent = 'Fone Padrão do Windows';
   el.selectMonitorOut.appendChild(defOpt);
   for (const d of outputs) {
+    if (isVirtualCableLabel(d.label)) continue;
     const opt = document.createElement('option');
     opt.value = d.deviceId;
-    opt.textContent = d.label || `Saída (${d.deviceId.slice(0, 6)})`;
+    opt.textContent = d.label;
     el.selectMonitorOut.appendChild(opt);
   }
   if (state.prefs.monitorOutId && outputs.some((d) => d.deviceId === state.prefs.monitorOutId)) {
@@ -919,21 +969,26 @@ function stopEverything({ showFeedback = true } = {}) {
   }
 }
 
-// Audio Upload Modal
+// Audio Upload Modal + Interactive Waveform Trimmer
 let pendingUploadFile = null;
-let previewObjectUrl = null;
+
+const trimmer = new AudioTrimmer({
+  canvas: el.trimWaveformCanvas,
+  startSlider: el.trimStartSlider,
+  endSlider: el.trimEndSlider,
+  startLabel: el.trimStartLabel,
+  endLabel: el.trimEndLabel,
+  durationLabel: el.trimDurationLabel,
+  playBtn: el.btnTrimPreview,
+  resetBtn: el.btnTrimReset
+});
 
 function clearUploadPreview() {
-  if (previewObjectUrl) {
-    URL.revokeObjectURL(previewObjectUrl);
-    previewObjectUrl = null;
-  }
-  el.uploadAudioPreview.pause();
-  el.uploadAudioPreview.removeAttribute('src');
+  trimmer.clear();
   el.uploadPreviewWrap.classList.add('hidden');
 }
 
-function setPendingUploadFile(file) {
+async function setPendingUploadFile(file) {
   pendingUploadFile = file || null;
   clearUploadPreview();
   if (!file) {
@@ -942,16 +997,22 @@ function setPendingUploadFile(file) {
     return;
   }
   const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-  el.uploadFileLabel.textContent = `Selecionado: ${file.name} (${sizeMb} MB)`;
+  el.uploadFileLabel.textContent = `Carregando onda de ${file.name} (${sizeMb} MB)...`;
   const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 48);
   if (!el.uploadPadName.value.trim() || el.uploadPadName.dataset.autoFilled === '1') {
     el.uploadPadName.value = cleanName;
     el.uploadPadName.dataset.autoFilled = '1';
   }
-  previewObjectUrl = URL.createObjectURL(file);
-  el.uploadAudioPreview.src = previewObjectUrl;
-  el.uploadPreviewWrap.classList.remove('hidden');
   el.btnSubmitUpload.disabled = false;
+
+  try {
+    el.uploadPreviewWrap.classList.remove('hidden');
+    await trimmer.loadFile(file);
+    el.uploadFileLabel.textContent = `Selecionado: ${file.name} (${sizeMb} MB)`;
+  } catch {
+    el.uploadPreviewWrap.classList.add('hidden');
+    el.uploadFileLabel.textContent = `Selecionado: ${file.name} (${sizeMb} MB) — recorte indisponível para este formato`;
+  }
 }
 
 function openUploadModal(preselectedFile = null) {
@@ -1222,14 +1283,41 @@ el.rvcQualityPresets.addEventListener('click', (e) => {
 });
 
 el.btnRvcMonitorToggle.addEventListener('click', async () => {
-  const currentlyOn = (state.rvc.info?.serverMonitorDeviceId ?? -1) >= 0;
+  const info = state.rvc.info;
+  if (!info) return;
+
+  const currentlyOn = (info.serverMonitorDeviceId ?? -1) >= 0 && info.running;
   const chosenMon = Number(el.selectRvcMonitorDevice.value);
-  const nextId = currentlyOn ? -1 : chosenMon >= 0 ? chosenMon : findBestHeadphoneIndex(state.rvc.info?.outputDevices || []);
+  const monId = currentlyOn ? -1 : chosenMon >= 0 ? chosenMon : findBestHeadphoneIndex(info.outputDevices || []);
+
   try {
-    await applyRvcSettings(
-      { serverMonitorDeviceId: nextId },
-      nextId >= 0 ? 'Teste no fone LIGADO — fale para ouvir sua voz feminina!' : 'Teste no fone DESLIGADO.'
-    );
+    if (monId >= 0) {
+      // Auto-disable raw mic passthrough & ensure AI voice engine is actually RUNNING when testing!
+      if (state.micEnabled) {
+        await toggleMicPassthrough(false, { silent: true });
+      }
+      const chosenIn = Number(el.selectRvcInput.value);
+      const chosenOut = Number(el.selectRvcOutput.value);
+      const inId = chosenIn >= 0 ? chosenIn : findBestMicIndex(info.inputDevices || []);
+      const outId = chosenOut >= 0 ? chosenOut : findBestCableIndex(info.outputDevices || []);
+
+      const patch = {
+        enableServerAudio: 1,
+        passThrough: false,
+        silentThreshold: 0.00001,
+        serverInputAudioGain: 1,
+        serverOutputAudioGain: 1,
+        serverMonitorAudioGain: 1,
+        serverMonitorDeviceId: monId,
+        serverAudioStated: 1
+      };
+      if (inId >= 0) patch.serverInputDeviceId = inId;
+      if (outId >= 0) patch.serverOutputDeviceId = outId;
+
+      await applyRvcSettings(patch, '🎧 Teste LIGADO — fale no microfone para ouvir sua voz feminina no fone!');
+    } else {
+      await applyRvcSettings({ serverMonitorDeviceId: -1 }, 'Teste no fone DESLIGADO (sua voz continua indo pro Discord/Valorant).');
+    }
   } catch (err) {
     showToast(err.message);
   }
@@ -1375,11 +1463,13 @@ el.modalFileDrop.addEventListener('drop', (e) => {
 el.uploadPadForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!pendingUploadFile) return;
+  trimmer.stopPreview();
   el.btnSubmitUpload.disabled = true;
-  el.btnSubmitUpload.textContent = 'Enviando...';
+  el.btnSubmitUpload.textContent = trimmer.isTrimmed() ? 'Recortando e enviando...' : 'Enviando...';
   try {
+    const fileToUpload = trimmer.exportFile(pendingUploadFile);
     const form = new FormData();
-    form.append('audio', pendingUploadFile);
+    form.append('audio', fileToUpload);
     form.append('name', el.uploadPadName.value.trim());
     form.append('category', el.uploadPadCategory.value.trim() || 'Custom');
     form.append('color', el.uploadPadColor.value);
@@ -1391,7 +1481,7 @@ el.uploadPadForm.addEventListener('submit', async (e) => {
     if (!res.ok) throw new Error(data.error || 'Erro ao adicionar áudio.');
     closeUploadModal();
     await loadLibrary();
-    showToast(`"${data.name}" adicionado ao Soundpad!`);
+    showToast(trimmer.isTrimmed() ? `Trecho recortado "${data.name}" adicionado!` : `"${data.name}" adicionado ao Soundpad!`);
   } catch (err) {
     showToast(err.message);
   } finally {

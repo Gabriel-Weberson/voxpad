@@ -192,16 +192,16 @@
 
           <div class="rvc-devices-box">
             <div class="field-group">
-              <label for="selectRvcInput">Microfone da Voz IA</label>
+              <label for="selectRvcInput">Seu Microfone</label>
               <select id="selectRvcInput"></select>
             </div>
             <div class="field-group">
-              <label for="selectRvcOutput">Saída da Voz IA (Valorant / Discord)</label>
-              <select id="selectRvcOutput"></select>
+              <label for="selectRvcMonitorDevice">Seu Fone (para o Teste acima)</label>
+              <select id="selectRvcMonitorDevice"></select>
             </div>
             <div class="field-group">
-              <label for="selectRvcMonitorDevice">Seu Fone (para o botão de Teste)</label>
-              <select id="selectRvcMonitorDevice"></select>
+              <label for="selectRvcOutput">Saída p/ Discord & Valorant</label>
+              <select id="selectRvcOutput"></select>
             </div>
           </div>
 
@@ -501,8 +501,29 @@
           <span class="file-picker-sub">Máx. 25 MB • Suporta MP3, WAV, OGG, M4A, AAC, OPUS, WEBM e FLAC</span>
         </label>
 
-        <div id="uploadPreviewWrap" class="audio-preview-wrap hidden">
-          <audio id="uploadAudioPreview" controls preload="metadata"></audio>
+        <div id="uploadPreviewWrap" class="trimmer-box hidden">
+          <div class="trimmer-head">
+            <strong>✂️ Recortar Trecho do Áudio</strong>
+            <span id="trimDurationLabel" class="state-badge state-cyan">0.0s selecionado</span>
+          </div>
+          <canvas id="trimWaveformCanvas" width="460" height="86"></canvas>
+          <p class="trimmer-hint">Arraste as linhas verde (início) e azul (fim) na onda ou use os controles abaixo:</p>
+          <div class="trimmer-sliders">
+            <div class="slider-row">
+              <span>Início</span>
+              <input type="range" id="trimStartSlider" min="0" max="1" step="0.05" value="0" />
+              <strong id="trimStartLabel">0:00.0</strong>
+            </div>
+            <div class="slider-row">
+              <span>Fim</span>
+              <input type="range" id="trimEndSlider" min="0" max="1" step="0.05" value="1" />
+              <strong id="trimEndLabel">0:00.0</strong>
+            </div>
+          </div>
+          <div class="trimmer-actions">
+            <button type="button" id="btnTrimPreview" class="btn btn-secondary btn-sm">▶ Ouvir Trecho</button>
+            <button type="button" id="btnTrimReset" class="btn btn-ghost btn-sm">↺ Áudio Inteiro</button>
+          </div>
         </div>
 
         <div class="field-group">
