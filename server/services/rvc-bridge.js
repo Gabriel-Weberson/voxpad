@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { getDataPaths, loadLibrary, updateSettings } from './store.js';
+import { loadLibrary, updateSettings } from './store.js';
 
 const DEFAULT_RVC_URL = 'http://127.0.0.1:18888';
 
@@ -277,9 +277,8 @@ function killGhostRvcProcesses() {
 
 export class RvcBridge {
   constructor() {
-    this.proc = null;
+    this.procPid = null;
     this.hiderProc = null;
-    this.logFilePath = null;
     this.starting = false;
     this.lastLog = '';
     this.logLines = [];
@@ -288,21 +287,6 @@ export class RvcBridge {
   }
 
   _readLogTail(maxLines = 14) {
-    if (this.logFilePath && fs.existsSync(this.logFilePath)) {
-      try {
-        const text = fs.readFileSync(this.logFilePath, 'utf-8');
-        const lines = text
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .filter(Boolean);
-        if (lines.length) {
-          this.lastLog = lines[lines.length - 1].slice(0, 160);
-          return lines.slice(-maxLines).map((l) => l.slice(0, 220));
-        }
-      } catch {
-        // Ignore transient lock
-      }
-    }
     return this.logLines.slice(-maxLines);
   }
 
@@ -436,7 +420,7 @@ export class RvcBridge {
     return {
       connected: Boolean(rawInfo),
       starting: this.starting && !rawInfo,
-      managedByVoxPad: Boolean(this.proc && !this.proc.killed),
+      managedByVoxPad: Boolean(this.procPid),
       rvcDir: cfg.rvcDir,
       hasExecutable: cfg.hasExecutable,
       lastError: this.lastError,
@@ -463,11 +447,10 @@ export class RvcBridge {
       throw new Error('Pasta do motor RVC não configurada. Clique em "Escolher Pasta do Motor RVC" primeiro.');
     }
 
-    if (this.proc && !this.proc.killed && this.starting) {
+    if (this.procPid && this.starting) {
       return this.getStatus();
     }
-    // If a previous launch timed out without connecting, restart cleanly
-    if (this.proc && !this.proc.killed && !this.starting) {
+    if (this.procPid && !this.starting) {
       await this.stopEngine();
     }
 
@@ -479,49 +462,47 @@ export class RvcBridge {
     this.starting = true;
     this.lastError = null;
     this.logLines = [];
+    this._pushLog('Iniciando motor GPU em console oculto nativo do Windows...');
     const args = buildRvcArgs(resolved.dir);
-
-    // Redirect stdout/stderr to a real OS file descriptor (never a Node pipe!)
-    // so Windows PyInstaller + Uvicorn + multiprocessing NEVER deadlock on pipe buffers!
-    const { dataDir } = getDataPaths();
-    fs.mkdirSync(dataDir, { recursive: true });
-    this.logFilePath = path.join(dataDir, 'rvc-engine.log');
-    const logFd = fs.openSync(this.logFilePath, 'w');
 
     // Pre-warm Win32 window hider so voice-changer-native-client is hidden immediately
     this._ensureHiderRunning();
     await new Promise((r) => setTimeout(r, 800));
 
-    this.proc = spawn(resolved.exe, args, {
-      cwd: resolved.dir,
-      windowsHide: true,
-      env: {
-        ...process.env,
-        PYTHONUTF8: '1',
-        PYTHONIOENCODING: 'utf-8',
-        PYTHONUNBUFFERED: '1'
-      },
-      stdio: ['ignore', logFd, logFd]
-    });
-    try {
-      fs.closeSync(logFd);
-    } catch {}
+    // Launch via native PowerShell Start-Process -WindowStyle Hidden so MMVCServerSIO.exe
+    // gets a real hidden Windows console (100% identical to double-clicking start_http.bat,
+    // without inherited Electron handles or CREATE_NO_WINDOW breaking PyInstaller/uvicorn!).
+    const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
+    const argListPs = args.map(psQuote).join(', ');
+    const launchPs = [
+      `$p = Start-Process -FilePath ${psQuote(resolved.exe)} -ArgumentList @(${argListPs}) -WorkingDirectory ${psQuote(resolved.dir)} -WindowStyle Hidden -PassThru`,
+      'Write-Output $p.Id'
+    ].join('\r\n');
 
-    this.proc.on('exit', (code) => {
+    const launchRes = spawnSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(launchPs, 'utf16le').toString('base64')],
+      { encoding: 'utf8', windowsHide: true }
+    );
+
+    const pid = Number((launchRes.stdout || '').trim().split(/\r?\n/).pop());
+    if (!Number.isInteger(pid) || pid <= 0) {
       this.starting = false;
-      this.proc = null;
       this._stopHider();
-      if (code && code !== 0) {
-        this.lastError = `Motor RVC encerrou com código ${code}.`;
-      }
-    });
+      this.lastError = `Falha ao iniciar MMVCServerSIO.exe: ${(launchRes.stderr || 'PID inválido').trim()}`;
+      return this.getStatus();
+    }
+
+    this.procPid = pid;
+    this._pushLog(`MMVCServerSIO.exe iniciado (PID ${pid}). Aguardando PyTorch + CUDA na porta 18888...`);
 
     // Wait up to 60s for MMVCServerSIO HTTP API to finish loading PyTorch + CUDA models
     const deadline = Date.now() + 60000;
-    while (Date.now() < deadline && this.proc) {
+    while (Date.now() < deadline && this.procPid) {
       const info = await this.fetchInfo(1500);
       if (info) {
         this.starting = false;
+        this._pushLog('Motor GPU conectado com sucesso!');
         const normalized = this.normalizeInfo(info);
         const nvidia = normalized?.gpus.find((g) => /nvidia|rtx|gtx/i.test(g.name));
         if (nvidia && normalized.gpu !== nvidia.id) {
@@ -544,18 +525,17 @@ export class RvcBridge {
     await this.updateSetting('serverAudioStated', 0).catch(() => {});
     this._stopHider();
 
-    if (this.proc && !this.proc.killed) {
+    if (this.procPid) {
       try {
         if (process.platform === 'win32') {
-          spawn('taskkill', ['/PID', String(this.proc.pid), '/T', '/F'], { windowsHide: true });
-        } else {
-          this.proc.kill('SIGTERM');
+          spawnSync('taskkill', ['/PID', String(this.procPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
         }
       } catch {
         // Ignore
       }
-      this.proc = null;
+      this.procPid = null;
     }
+    killGhostRvcProcesses();
     this.starting = false;
   }
 
