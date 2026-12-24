@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { getDataPaths, loadLibrary, updateSettings } from './store.js';
 
 const DEFAULT_RVC_URL = 'http://127.0.0.1:18888';
@@ -241,6 +241,40 @@ function cleanAudioDeviceList(rawList) {
     });
 }
 
+/**
+ * Prevents MMVCServerSIO from crashing on boot due to stale PortAudio device IDs or
+ * auto-started serverAudioStated saved in stored_setting.json before a Windows reboot.
+ */
+function sanitizeStoredSettings(rvcDir) {
+  const settingsPath = path.join(rvcDir, 'stored_setting.json');
+  if (!fs.existsSync(settingsPath)) return;
+  try {
+    const raw = fs.readFileSync(settingsPath, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      // Keep user's model slot & pitch, but clear volatile audio stream/device flags that crash boot
+      parsed.serverAudioStated = 0;
+      parsed.enableServerAudio = 0;
+      parsed.serverInputDeviceId = -1;
+      parsed.serverOutputDeviceId = -1;
+      parsed.serverMonitorDeviceId = -1;
+      fs.writeFileSync(settingsPath, JSON.stringify(parsed, null, 2), 'utf-8');
+    }
+  } catch {
+    // Corrupted JSON — remove so MMVCServerSIO recreates cleanly
+    try {
+      fs.rmSync(settingsPath, { force: true });
+    } catch {}
+  }
+}
+
+function killGhostRvcProcesses() {
+  if (process.platform !== 'win32') return;
+  try {
+    spawnSync('taskkill', ['/IM', 'MMVCServerSIO.exe', '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+  } catch {}
+}
+
 export class RvcBridge {
   constructor() {
     this.proc = null;
@@ -436,6 +470,11 @@ export class RvcBridge {
     if (this.proc && !this.proc.killed && !this.starting) {
       await this.stopEngine();
     }
+
+    // Kill any hung ghost MMVCServerSIO holding port 18888 (since fetchInfo already confirmed it's unresponsive)
+    killGhostRvcProcesses();
+    // Sanitize stored_setting.json so stale audio device IDs after Windows reboot never crash boot
+    sanitizeStoredSettings(resolved.dir);
 
     this.starting = true;
     this.lastError = null;
