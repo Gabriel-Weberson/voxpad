@@ -405,12 +405,20 @@ function renderRvcUI() {
     el.btnRvcMasterToggle.disabled = true;
     el.btnRvcMasterToggle.className = 'btn btn-voice-big off';
     el.btnRvcMasterToggle.textContent = 'Carregando IA...';
+    if (state.rvc.lastLog) {
+      el.rvcHeroSub.textContent = `Carregando GPU em segundo plano: ${state.rvc.lastLog}`;
+    }
   } else {
     el.rvcEngineBadge.className = 'state-badge state-neutral';
     el.rvcEngineBadge.textContent = 'MOTOR DESLIGADO';
     el.btnRvcMasterToggle.disabled = !hasExecutable;
     el.btnRvcMasterToggle.className = 'btn btn-voice-big off';
     el.btnRvcMasterToggle.textContent = hasExecutable ? '⚡ INICIAR E ATIVAR' : 'Configure a Pasta Abaixo';
+    if (state.rvc.lastError) {
+      el.rvcHeroSub.textContent = `Aviso: ${state.rvc.lastError}`;
+    } else {
+      el.rvcHeroSub.textContent = 'Transforme sua voz ao vivo usando sua GPU NVIDIA. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz no Discord/Valorant.';
+    }
   }
 
   // Toggle offline setup vs active workspace

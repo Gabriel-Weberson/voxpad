@@ -84,7 +84,8 @@ function buildRvcArgs(rvcDir) {
   if (!fs.existsSync(batPath)) return fallback;
 
   try {
-    const content = fs.readFileSync(batPath, 'utf-8');
+    // Join Windows batch multiline continuations (trailing ^) before searching
+    const content = fs.readFileSync(batPath, 'utf-8').replace(/\^\s*\r?\n/g, ' ');
     const line = content
       .split(/\r?\n/)
       .find((l) => /MMVCServerSIO\.exe/i.test(l) && !/^\s*(rem|::)/i.test(l));
@@ -93,16 +94,54 @@ function buildRvcArgs(rvcDir) {
     const afterExe = line.replace(/^.*?MMVCServerSIO\.exe["']?\s*/i, '').trim();
     if (!afterExe) return fallback;
 
-    // Tokenize respecting quotes
     const tokens = [];
     const regex = /"([^"]*)"|'([^']*)'|(\S+)/g;
     let m;
     while ((m = regex.exec(afterExe)) !== null) {
-      tokens.push(m[1] ?? m[2] ?? m[3]);
+      const tok = m[1] ?? m[2] ?? m[3];
+      if (tok && tok !== '^') tokens.push(tok);
     }
-    return tokens.length > 0 ? tokens : fallback;
+    return tokens.length >= 4 ? tokens : fallback;
   } catch {
     return fallback;
+  }
+}
+
+/**
+ * Hides the white "voice-changer-native-client" Electron wrapper window spawned by
+ * MMVCServerSIO.exe using Win32 ShowWindow(SW_HIDE), keeping MMVCServerSIO alive in background!
+ */
+function hideNativeClientWindowInBackground() {
+  if (process.platform !== 'win32') return;
+  const ps = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class WinHider {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+}
+"@
+$end = (Get-Date).AddSeconds(35)
+$hidden = $false
+while ((Get-Date) -lt $end) {
+  $procs = Get-Process | Where-Object { $_.MainWindowTitle -like "*voice-changer-native-client*" -or $_.ProcessName -like "*native-client*" -or $_.ProcessName -eq "MMVCServerSIO" }
+  foreach ($p in $procs) {
+    if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+      [WinHider]::ShowWindow($p.MainWindowHandle, 0) | Out-Null
+      $hidden = $true
+    }
+  }
+  if ($hidden) { Start-Sleep -Milliseconds 1200 } else { Start-Sleep -Milliseconds 250 }
+}
+`;
+  try {
+    spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], {
+      windowsHide: true,
+      stdio: 'ignore',
+      detached: true
+    }).unref();
+  } catch {
+    // Ignore
   }
 }
 
@@ -294,6 +333,7 @@ export class RvcBridge {
       rvcDir: cfg.rvcDir,
       hasExecutable: cfg.hasExecutable,
       lastError: this.lastError,
+      lastLog: this.lastLog,
       info: this.normalizeInfo(rawInfo)
     };
   }
@@ -319,6 +359,7 @@ export class RvcBridge {
 
     this.starting = true;
     this.lastError = null;
+    this.lastLog = 'Iniciando MMVCServerSIO.exe...';
     const args = buildRvcArgs(resolved.dir);
 
     this.proc = spawn(resolved.exe, args, {
@@ -327,14 +368,19 @@ export class RvcBridge {
       stdio: ['ignore', 'pipe', 'pipe']
     });
 
+    // Immediately watch for and hide the white voice-changer-native-client wrapper window
+    hideNativeClientWindowInBackground();
+
     this.proc.stdout?.setEncoding('utf-8');
     this.proc.stdout?.on('data', (chunk) => {
-      this.lastLog = chunk.slice(-400);
+      const lines = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length) this.lastLog = lines[lines.length - 1].slice(0, 140);
     });
 
     this.proc.stderr?.setEncoding('utf-8');
     this.proc.stderr?.on('data', (chunk) => {
-      if (chunk.trim()) this.lastLog = chunk.slice(-400);
+      const lines = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length) this.lastLog = lines[lines.length - 1].slice(0, 140);
     });
 
     this.proc.on('exit', (code) => {
@@ -345,13 +391,12 @@ export class RvcBridge {
       }
     });
 
-    // Wait briefly up to 35s for MMVCServerSIO HTTP API to come online
-    const deadline = Date.now() + 35000;
+    // Wait up to 60s for MMVCServerSIO HTTP API to finish loading PyTorch + CUDA models
+    const deadline = Date.now() + 60000;
     while (Date.now() < deadline && this.proc) {
       const info = await this.fetchInfo(1200);
       if (info) {
         this.starting = false;
-        // Auto-select NVIDIA GPU if present
         const normalized = this.normalizeInfo(info);
         const nvidia = normalized?.gpus.find((g) => /nvidia|rtx|gtx/i.test(g.name));
         if (nvidia && normalized.gpu !== nvidia.id) {
@@ -363,6 +408,9 @@ export class RvcBridge {
     }
 
     this.starting = false;
+    if (!this.lastError) {
+      this.lastError = 'O motor RVC demorou mais que 60s para responder. Verifique se não há outro MMVCServerSIO aberto ou algum arquivo .index travando.';
+    }
     return this.getStatus();
   }
 
