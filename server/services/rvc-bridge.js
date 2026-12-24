@@ -108,12 +108,12 @@ function buildRvcArgs(rvcDir) {
 }
 
 /**
- * Hides the white "voice-changer-native-client" Electron wrapper window spawned by
- * MMVCServerSIO.exe using Win32 EnumWindows + ShowWindow(SW_HIDE) via UTF-16LE Base64
- * EncodedCommand (immune to shell quoting bugs), keeping MMVCServerSIO alive in background!
+ * Starts a lightweight hidden PowerShell Win32 watcher that continuously hides
+ * the "voice-changer-native-client" / "VCClient" Electron window spawned by MMVCServerSIO.exe
+ * using EnumWindows + ShowWindow(SW_HIDE), keeping the GPU engine alive in background.
  */
-export function hideNativeClientWindowInBackground(durationSec = 45) {
-  if (process.platform !== 'win32') return;
+export function startNativeClientWindowHider() {
+  if (process.platform !== 'win32') return null;
   const ps = [
     '$code = @"',
     'using System;',
@@ -125,13 +125,15 @@ export function hideNativeClientWindowInBackground(durationSec = 45) {
     '  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);',
     '  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);',
     '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);',
-    '  public static int HideMatching(string needle) {',
+    '  public static int HideAll() {',
     '    int hidden = 0;',
     '    EnumWindows((hWnd, lParam) => {',
     '      if (!IsWindowVisible(hWnd)) return true;',
     '      var sb = new StringBuilder(256);',
     '      GetWindowText(hWnd, sb, sb.Capacity);',
-    '      if (sb.ToString().IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) {',
+    '      var title = sb.ToString();',
+    '      if (title.IndexOf("voice-changer-native-client", StringComparison.OrdinalIgnoreCase) >= 0 ||',
+    '          title.Equals("VCClient", StringComparison.OrdinalIgnoreCase)) {',
     '        ShowWindow(hWnd, 0);',
     '        hidden++;',
     '      }',
@@ -142,22 +144,21 @@ export function hideNativeClientWindowInBackground(durationSec = 45) {
     '}',
     '"@',
     'Add-Type -TypeDefinition $code',
-    `$end = (Get-Date).AddSeconds(${Math.max(5, Number(durationSec) || 45)})`,
-    'while ((Get-Date) -lt $end) {',
-    '  [VoxWinHider]::HideMatching("voice-changer-native-client") | Out-Null',
-    '  Start-Sleep -Milliseconds 200',
+    'while ($true) {',
+    '  [VoxWinHider]::HideAll() | Out-Null',
+    '  Start-Sleep -Milliseconds 150',
     '}'
   ].join('\r\n');
 
   const encoded = Buffer.from(ps, 'utf16le').toString('base64');
   try {
-    spawn(
+    return spawn(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
-      { windowsHide: true, stdio: 'ignore', detached: true }
-    ).unref();
+      { windowsHide: true, stdio: 'ignore' }
+    );
   } catch {
-    // Ignore
+    return null;
   }
 }
 
@@ -243,9 +244,38 @@ function cleanAudioDeviceList(rawList) {
 export class RvcBridge {
   constructor() {
     this.proc = null;
+    this.hiderProc = null;
     this.starting = false;
     this.lastLog = '';
+    this.logLines = [];
     this.lastError = null;
+  }
+
+  _pushLog(chunk) {
+    const lines = String(chunk || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      this.lastLog = line.slice(0, 160);
+      this.logLines.push(line.slice(0, 220));
+      if (this.logLines.length > 25) this.logLines.shift();
+    }
+  }
+
+  _ensureHiderRunning() {
+    if (!this.hiderProc || this.hiderProc.killed || this.hiderProc.exitCode !== null) {
+      this.hiderProc = startNativeClientWindowHider();
+    }
+  }
+
+  _stopHider() {
+    if (this.hiderProc && !this.hiderProc.killed) {
+      try {
+        this.hiderProc.kill();
+      } catch {}
+    }
+    this.hiderProc = null;
   }
 
   getConfig() {
@@ -350,15 +380,16 @@ export class RvcBridge {
       hasExecutable: cfg.hasExecutable,
       lastError: this.lastError,
       lastLog: this.lastLog,
+      logTail: this.logLines.slice(-10),
       info: this.normalizeInfo(rawInfo)
     };
   }
 
   async startEngine() {
-    // Already running externally or internally? Just connect and hide native wrapper!
+    // Already running externally or internally? Just connect and keep native wrapper hidden!
     const existing = await this.fetchInfo(1500);
     if (existing) {
-      hideNativeClientWindowInBackground(6);
+      this._ensureHiderRunning();
       this.starting = false;
       this.lastError = null;
       return this.getStatus();
@@ -376,33 +407,36 @@ export class RvcBridge {
 
     this.starting = true;
     this.lastError = null;
-    this.lastLog = 'Iniciando MMVCServerSIO.exe...';
+    this.logLines = [];
+    this._pushLog('Iniciando MMVCServerSIO.exe (UTF-8 / GPU)...');
     const args = buildRvcArgs(resolved.dir);
+
+    // Start the Win32 window hider FIRST so it is already compiled and watching BEFORE MMVCServerSIO spawns its white window!
+    this._ensureHiderRunning();
+    await new Promise((r) => setTimeout(r, 900));
 
     this.proc = spawn(resolved.exe, args, {
       cwd: resolved.dir,
       windowsHide: true,
+      env: {
+        ...process.env,
+        PYTHONUTF8: '1',
+        PYTHONIOENCODING: 'utf-8',
+        PYTHONUNBUFFERED: '1'
+      },
       stdio: ['ignore', 'pipe', 'pipe']
     });
 
-    // Immediately watch for and hide the white voice-changer-native-client wrapper window
-    hideNativeClientWindowInBackground();
-
     this.proc.stdout?.setEncoding('utf-8');
-    this.proc.stdout?.on('data', (chunk) => {
-      const lines = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length) this.lastLog = lines[lines.length - 1].slice(0, 140);
-    });
+    this.proc.stdout?.on('data', (chunk) => this._pushLog(chunk));
 
     this.proc.stderr?.setEncoding('utf-8');
-    this.proc.stderr?.on('data', (chunk) => {
-      const lines = chunk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length) this.lastLog = lines[lines.length - 1].slice(0, 140);
-    });
+    this.proc.stderr?.on('data', (chunk) => this._pushLog(chunk));
 
     this.proc.on('exit', (code) => {
       this.starting = false;
       this.proc = null;
+      this._stopHider();
       if (code && code !== 0) {
         this.lastError = `Motor RVC encerrou com código ${code}.`;
       }
@@ -434,6 +468,7 @@ export class RvcBridge {
   async stopEngine() {
     // Gracefully stop audio processing first
     await this.updateSetting('serverAudioStated', 0).catch(() => {});
+    this._stopHider();
 
     if (this.proc && !this.proc.killed) {
       try {

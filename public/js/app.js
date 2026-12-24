@@ -83,6 +83,7 @@ const el = {
   btnRvcMasterToggle: document.getElementById('btnRvcMasterToggle'),
   rvcOfflineCard: document.getElementById('rvcOfflineCard'),
   rvcDirDisplay: document.getElementById('rvcDirDisplay'),
+  rvcLogBox: document.getElementById('rvcLogBox'),
   rvcDirDrawerDisplay: document.getElementById('rvcDirDrawerDisplay'),
   btnRvcPickFolder: document.getElementById('btnRvcPickFolder'),
   btnRvcPickFolderDrawer: document.getElementById('btnRvcPickFolderDrawer'),
@@ -426,6 +427,14 @@ function renderRvcUI() {
   el.rvcActiveWorkspace.classList.toggle('hidden', !connected);
   el.btnRvcStartEngine.disabled = starting;
   el.btnRvcStartEngine.textContent = starting ? 'Iniciando motor GPU...' : '⚡ Iniciar Motor em Segundo Plano';
+
+  const tail = Array.isArray(state.rvc.logTail) ? state.rvc.logTail : [];
+  if (!connected && tail.length > 0) {
+    el.rvcLogBox.textContent = tail.join('\n');
+    el.rvcLogBox.classList.remove('hidden');
+  } else {
+    el.rvcLogBox.classList.add('hidden');
+  }
 
   if (!connected || !info) return;
 
