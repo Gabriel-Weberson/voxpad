@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, session, shell, Tray } from 'electron';
 import { startVoxPadServer } from '../server/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -195,7 +195,15 @@ app.whenReady().then(async () => {
   serverHandle = await startVoxPadServer({
     port: 3480,
     dataDir: userDataDir,
-    externalHotkeyProvider: hotkeyBridge
+    externalHotkeyProvider: hotkeyBridge,
+    pickFolder: async () => {
+      const res = await dialog.showOpenDialog(mainWindow, {
+        title: 'Selecione a pasta do motor RVC (onde está o MMVCServerSIO.exe)',
+        properties: ['openDirectory']
+      });
+      if (res.canceled || !res.filePaths?.length) return '';
+      return res.filePaths[0];
+    }
   });
 
   hotkeyBridge.onTrigger = (event) => {

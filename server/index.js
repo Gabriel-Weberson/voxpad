@@ -6,6 +6,9 @@ import { configureDataDir, getDataPaths, initStore, loadLibrary } from './servic
 import { GlobalHotkeyManager } from './services/hotkeys.js';
 import { createSoundsRouter } from './routes/sounds.js';
 import { createTtsRouter } from './routes/tts.js';
+import { createRvcRouter } from './routes/rvc.js';
+import { RvcBridge } from './services/rvc-bridge.js';
+import { launchOfficialVbCableInstaller } from './services/vbcable-installer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
@@ -18,7 +21,8 @@ const PUBLIC_DIR = path.resolve(__dirname, '../public');
 export async function startVoxPadServer({
   port = Number(process.env.PORT) || 3480,
   dataDir = null,
-  externalHotkeyProvider = null
+  externalHotkeyProvider = null,
+  pickFolder = null
 } = {}) {
   if (dataDir) {
     configureDataDir(dataDir);
@@ -88,12 +92,15 @@ export async function startVoxPadServer({
     req.on('close', () => sseClients.delete(res));
   });
 
+  const rvcBridge = new RvcBridge();
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       app: 'VoxPad',
-      version: '2.0.0',
+      version: '3.0.0',
       mode: externalHotkeyProvider ? 'desktop-electron' : 'web-local',
+      canPickFolder: typeof pickFolder === 'function',
       hotkeys: getHotkeyStatus()
     });
   });
@@ -104,8 +111,18 @@ export async function startVoxPadServer({
     res.json({ enabled: hotkeysEnabled, hotkeys: getHotkeyStatus() });
   });
 
+  app.post('/api/audio/install-vbcable', async (_req, res) => {
+    try {
+      const result = await launchOfficialVbCableInstaller();
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Falha ao iniciar o instalador do VB-Cable.' });
+    }
+  });
+
   app.use('/api/sounds', createSoundsRouter({ onPadsChanged: refreshHotkeys }));
   app.use('/api/tts', createTtsRouter({ onPadsChanged: refreshHotkeys }));
+  app.use('/api/rvc', createRvcRouter({ rvcBridge, pickFolder }));
 
   app.use((err, _req, res, _next) => {
     res.status(400).json({ error: err?.message || 'Erro interno no servidor.' });
@@ -142,11 +159,13 @@ export async function startVoxPadServer({
     url: `http://127.0.0.1:${actualPort}`,
     broadcastEvent,
     refreshHotkeys,
-    stop: () =>
-      new Promise((resolve) => {
+    stop: async () => {
+      await rvcBridge.stopEngine().catch(() => {});
+      return new Promise((resolve) => {
         hotkeyManager?.stop();
         server.close(() => resolve());
-      })
+      });
+    }
   };
 }
 

@@ -25,7 +25,9 @@ const DEFAULT_SETTINGS = {
   globalHotkeysEnabled: true,
   defaultSpatialMode: 'normal',
   orbitSpeedHz: 0.35,
-  reverbWet: 0.22
+  reverbWet: 0.22,
+  rvcDir: '',
+  rvcUrl: 'http://127.0.0.1:18888'
 };
 
 function createInitialLibrary() {
@@ -122,6 +124,18 @@ export function deletePad(id) {
   }
 
   return removed;
+}
+
+export function updateSettings(patch) {
+  const lib = loadLibrary();
+  const allowed = ['globalHotkeysEnabled', 'defaultSpatialMode', 'orbitSpeedHz', 'reverbWet', 'rvcDir', 'rvcUrl'];
+  for (const key of allowed) {
+    if (patch[key] !== undefined) {
+      lib.settings[key] = patch[key];
+    }
+  }
+  saveLibrary(lib);
+  return lib.settings;
 }
 
 export function resetPresets() {

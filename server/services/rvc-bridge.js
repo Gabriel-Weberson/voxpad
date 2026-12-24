@@ -1,0 +1,402 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { loadLibrary, updateSettings } from './store.js';
+
+const DEFAULT_RVC_URL = 'http://127.0.0.1:18888';
+
+/**
+ * Resolves the folder containing MMVCServerSIO.exe (checks chosen dir and 1 level deep).
+ */
+export function resolveRvcExecutable(dirPath) {
+  if (!dirPath || typeof dirPath !== 'string') return null;
+  const clean = path.resolve(dirPath.trim());
+  if (!fs.existsSync(clean)) return null;
+
+  const directExe = path.join(clean, 'MMVCServerSIO.exe');
+  if (fs.existsSync(directExe)) {
+    return { dir: clean, exe: directExe };
+  }
+
+  // Check 1 subfolder deep (common when extracting zip into a wrapper folder)
+  try {
+    const entries = fs.readdirSync(clean, { withFileTypes: true });
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const subDir = path.join(clean, ent.name);
+      const subExe = path.join(subDir, 'MMVCServerSIO.exe');
+      if (fs.existsSync(subExe)) {
+        return { dir: subDir, exe: subExe };
+      }
+    }
+  } catch {
+    // Ignore permission errors
+  }
+
+  return null;
+}
+
+/**
+ * Scans common Windows locations for an extracted W-Okada RVC folder.
+ */
+export function autoDetectRvcDir() {
+  const home = os.homedir();
+  const candidates = [
+    'C:\\VoiceChanger',
+    'D:\\VoiceChanger',
+    path.join(home, 'VoiceChanger'),
+    path.join(home, 'Desktop'),
+    path.join(home, 'Downloads'),
+    path.join(home, 'Documents')
+  ];
+
+  for (const base of candidates) {
+    const found = resolveRvcExecutable(base);
+    if (found) return found.dir;
+  }
+  return '';
+}
+
+/**
+ * Parses MMVCServerSIO.exe arguments from start_http.bat if available,
+ * falling back to standard W-Okada v1.5.3.18a headless HTTP flags.
+ */
+function buildRvcArgs(rvcDir) {
+  const fallback = [
+    '-p', '18888',
+    '--https', 'false',
+    '--content_vec_500', 'pretrain/checkpoint_best_legacy_500.pt',
+    '--content_vec_500_onnx', 'pretrain/content_vec_500.onnx',
+    '--content_vec_500_onnx_on', 'true',
+    '--hubert_base', 'pretrain/hubert_base.pt',
+    '--hubert_base_jp', 'pretrain/rinna_hubert_base_jp.pt',
+    '--hubert_soft', 'pretrain/hubert/hubert-soft-0d54a1f4.pt',
+    '--nsf_hifigan', 'pretrain/nsf_hifigan/model',
+    '--crepe_onnx_full', 'pretrain/crepe_onnx_full.onnx',
+    '--crepe_onnx_tiny', 'pretrain/crepe_onnx_tiny.onnx',
+    '--rmvpe', 'pretrain/rmvpe.pt',
+    '--model_dir', 'model_dir',
+    '--samples', 'samples.json'
+  ];
+
+  const batPath = path.join(rvcDir, 'start_http.bat');
+  if (!fs.existsSync(batPath)) return fallback;
+
+  try {
+    const content = fs.readFileSync(batPath, 'utf-8');
+    const line = content
+      .split(/\r?\n/)
+      .find((l) => /MMVCServerSIO\.exe/i.test(l) && !/^\s*(rem|::)/i.test(l));
+    if (!line) return fallback;
+
+    const afterExe = line.replace(/^.*?MMVCServerSIO\.exe["']?\s*/i, '').trim();
+    if (!afterExe) return fallback;
+
+    // Tokenize respecting quotes
+    const tokens = [];
+    const regex = /"([^"]*)"|'([^']*)'|(\S+)/g;
+    let m;
+    while ((m = regex.exec(afterExe)) !== null) {
+      tokens.push(m[1] ?? m[2] ?? m[3]);
+    }
+    return tokens.length > 0 ? tokens : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export class RvcBridge {
+  constructor() {
+    this.proc = null;
+    this.starting = false;
+    this.lastLog = '';
+    this.lastError = null;
+  }
+
+  getConfig() {
+    const lib = loadLibrary();
+    let rvcDir = lib.settings.rvcDir || '';
+    if (!rvcDir) {
+      const detected = autoDetectRvcDir();
+      if (detected) {
+        updateSettings({ rvcDir: detected });
+        rvcDir = detected;
+      }
+    }
+    const rvcUrl = (lib.settings.rvcUrl || DEFAULT_RVC_URL).replace(/\/$/, '');
+    const resolved = resolveRvcExecutable(rvcDir);
+    return {
+      rvcDir: resolved?.dir || rvcDir,
+      rvcUrl,
+      hasExecutable: Boolean(resolved)
+    };
+  }
+
+  setRvcDir(dirPath) {
+    const resolved = resolveRvcExecutable(dirPath);
+    if (!resolved) {
+      throw new Error('Arquivo MMVCServerSIO.exe não encontrado nessa pasta. Selecione a pasta extraída do W-Okada.');
+    }
+    updateSettings({ rvcDir: resolved.dir });
+    return resolved.dir;
+  }
+
+  async fetchInfo(timeoutMs = 2500) {
+    const { rvcUrl } = this.getConfig();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${rvcUrl}/info`, { signal: controller.signal });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  normalizeInfo(raw) {
+    if (!raw) return null;
+
+    const slots = Array.isArray(raw.modelSlots)
+      ? raw.modelSlots
+          .map((s, idx) => ({
+            slotIndex: s.slotIndex ?? idx,
+            name: s.name || '',
+            modelFile: s.modelFile || '',
+            indexFile: s.indexFile || '',
+            defaultTune: s.defaultTune ?? 0,
+            voiceChangerType: s.voiceChangerType || 'RVC'
+          }))
+          .filter((s) => Boolean(s.modelFile))
+      : [];
+
+    const gpus = Array.isArray(raw.gpus)
+      ? raw.gpus.map((g) => ({ id: g.id, name: g.name || `GPU ${g.id}`, memory: g.memory || 0 }))
+      : [];
+
+    const inputDevices = Array.isArray(raw.serverAudioInputDevices)
+      ? raw.serverAudioInputDevices.map((d) => ({
+          index: d.index,
+          name: d.name,
+          hostAPI: d.hostAPI || ''
+        }))
+      : [];
+
+    const outputDevices = Array.isArray(raw.serverAudioOutputDevices)
+      ? raw.serverAudioOutputDevices.map((d) => ({
+          index: d.index,
+          name: d.name,
+          hostAPI: d.hostAPI || ''
+        }))
+      : [];
+
+    return {
+      running: Boolean(raw.serverAudioStated) && Boolean(raw.enableServerAudio),
+      enableServerAudio: Number(raw.enableServerAudio || 0),
+      serverAudioStated: Number(raw.serverAudioStated || 0),
+      passThrough: Boolean(raw.passThrough),
+      modelSlotIndex: raw.modelSlotIndex ?? -1,
+      tran: Number(raw.tran ?? 0),
+      f0Detector: raw.f0Detector || 'rmvpe',
+      serverReadChunkSize: Number(raw.serverReadChunkSize ?? 256),
+      extraConvertSize: Number(raw.extraConvertSize ?? 8192),
+      indexRatio: Number(raw.indexRatio ?? 0),
+      gpu: Number(raw.gpu ?? 0),
+      serverInputDeviceId: Number(raw.serverInputDeviceId ?? -1),
+      serverOutputDeviceId: Number(raw.serverOutputDeviceId ?? -1),
+      serverMonitorDeviceId: Number(raw.serverMonitorDeviceId ?? -1),
+      serverInputAudioGain: Number(raw.serverInputAudioGain ?? 1),
+      serverOutputAudioGain: Number(raw.serverOutputAudioGain ?? 1),
+      serverMonitorAudioGain: Number(raw.serverMonitorAudioGain ?? 1),
+      slots,
+      gpus,
+      inputDevices,
+      outputDevices
+    };
+  }
+
+  async getStatus() {
+    const cfg = this.getConfig();
+    const rawInfo = await this.fetchInfo(1800);
+    return {
+      connected: Boolean(rawInfo),
+      starting: this.starting && !rawInfo,
+      managedByVoxPad: Boolean(this.proc && !this.proc.killed),
+      rvcDir: cfg.rvcDir,
+      hasExecutable: cfg.hasExecutable,
+      lastError: this.lastError,
+      info: this.normalizeInfo(rawInfo)
+    };
+  }
+
+  async startEngine() {
+    // Already running externally or internally? Just connect!
+    const existing = await this.fetchInfo(1500);
+    if (existing) {
+      this.starting = false;
+      this.lastError = null;
+      return this.getStatus();
+    }
+
+    const cfg = this.getConfig();
+    const resolved = resolveRvcExecutable(cfg.rvcDir);
+    if (!resolved) {
+      throw new Error('Pasta do motor RVC não configurada. Clique em "Escolher Pasta do Motor RVC" primeiro.');
+    }
+
+    if (this.proc && !this.proc.killed) {
+      return this.getStatus();
+    }
+
+    this.starting = true;
+    this.lastError = null;
+    const args = buildRvcArgs(resolved.dir);
+
+    this.proc = spawn(resolved.exe, args, {
+      cwd: resolved.dir,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+
+    this.proc.stdout?.setEncoding('utf-8');
+    this.proc.stdout?.on('data', (chunk) => {
+      this.lastLog = chunk.slice(-400);
+    });
+
+    this.proc.stderr?.setEncoding('utf-8');
+    this.proc.stderr?.on('data', (chunk) => {
+      if (chunk.trim()) this.lastLog = chunk.slice(-400);
+    });
+
+    this.proc.on('exit', (code) => {
+      this.starting = false;
+      this.proc = null;
+      if (code && code !== 0) {
+        this.lastError = `Motor RVC encerrou com código ${code}.`;
+      }
+    });
+
+    // Wait briefly up to 35s for MMVCServerSIO HTTP API to come online
+    const deadline = Date.now() + 35000;
+    while (Date.now() < deadline && this.proc) {
+      const info = await this.fetchInfo(1200);
+      if (info) {
+        this.starting = false;
+        // Auto-select NVIDIA GPU if present
+        const normalized = this.normalizeInfo(info);
+        const nvidia = normalized?.gpus.find((g) => /nvidia|rtx|gtx/i.test(g.name));
+        if (nvidia && normalized.gpu !== nvidia.id) {
+          await this.updateSetting('gpu', nvidia.id).catch(() => {});
+        }
+        return this.getStatus();
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+
+    this.starting = false;
+    return this.getStatus();
+  }
+
+  async stopEngine() {
+    // Gracefully stop audio processing first
+    await this.updateSetting('serverAudioStated', 0).catch(() => {});
+
+    if (this.proc && !this.proc.killed) {
+      try {
+        if (process.platform === 'win32') {
+          spawn('taskkill', ['/PID', String(this.proc.pid), '/T', '/F'], { windowsHide: true });
+        } else {
+          this.proc.kill('SIGTERM');
+        }
+      } catch {
+        // Ignore
+      }
+      this.proc = null;
+    }
+    this.starting = false;
+  }
+
+  async updateSetting(key, val) {
+    const { rvcUrl } = this.getConfig();
+    const form = new URLSearchParams();
+    form.set('key', String(key));
+    form.set('val', String(val));
+
+    const res = await fetch(`${rvcUrl}/update_settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString()
+    });
+
+    if (!res.ok) {
+      throw new Error(`Motor RVC recusou o ajuste "${key}" (${res.status}).`);
+    }
+    return await res.json();
+  }
+
+  async updateMany(settingsObj) {
+    let lastRaw = null;
+    for (const [key, val] of Object.entries(settingsObj || {})) {
+      if (val === undefined || val === null) continue;
+      lastRaw = await this.updateSetting(key, val);
+    }
+    const raw = lastRaw || (await this.fetchInfo(2500));
+    return this.normalizeInfo(raw);
+  }
+
+  /**
+   * Uploads a .pth model (and optional .index) into the first empty RVC slot.
+   */
+  async uploadModel({ pthPath, pthOriginalName, indexPath, indexOriginalName, slotIndex }) {
+    const { rvcUrl } = this.getConfig();
+    const rawInfo = await this.fetchInfo(2500);
+    if (!rawInfo) {
+      throw new Error('Inicie o motor RVC antes de adicionar um novo modelo de voz (.pth).');
+    }
+
+    // Pick requested slot or first free slot (0..199)
+    let targetSlot = Number.isInteger(slotIndex) ? slotIndex : -1;
+    if (targetSlot < 0) {
+      const slots = Array.isArray(rawInfo.modelSlots) ? rawInfo.modelSlots : [];
+      const empty = slots.find((s) => !s.modelFile);
+      targetSlot = empty ? empty.slotIndex : slots.length;
+    }
+
+    const uploadSingle = async (filePath, originalName) => {
+      const bytes = fs.readFileSync(filePath);
+      const fd = new FormData();
+      fd.append('file', new Blob([bytes]), originalName);
+      fd.append('filename', originalName);
+      const res = await fetch(`${rvcUrl}/upload_file`, { method: 'POST', body: fd });
+      if (!res.ok) throw new Error(`Falha ao enviar ${originalName} para o motor RVC.`);
+      return originalName;
+    };
+
+    const uploadedPth = await uploadSingle(pthPath, pthOriginalName);
+    const filesPayload = [{ name: uploadedPth, kind: 'rvcModel', dir: '' }];
+
+    if (indexPath && indexOriginalName) {
+      const uploadedIdx = await uploadSingle(indexPath, indexOriginalName);
+      filesPayload.push({ name: uploadedIdx, kind: 'rvcIndex', dir: '' });
+    }
+
+    const loadForm = new FormData();
+    loadForm.append('voiceChangerType', 'RVC');
+    loadForm.append('slot', String(targetSlot));
+    loadForm.append('isSampleMode', 'false');
+    loadForm.append('sampleId', '');
+    loadForm.append('files', JSON.stringify(filesPayload));
+    loadForm.append('params', JSON.stringify({}));
+
+    const loadRes = await fetch(`${rvcUrl}/load_model`, { method: 'POST', body: loadForm });
+    if (!loadRes.ok) {
+      throw new Error(`Motor RVC não conseguiu carregar o modelo no slot ${targetSlot}.`);
+    }
+
+    await this.updateSetting('modelSlotIndex', targetSlot).catch(() => {});
+    return this.getStatus();
+  }
+}

@@ -3,339 +3,212 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoxPad — Soundpad Virtual 8D & Voz IA Feminina</title>
+  <title>VoxPad v3.0 — Soundpad & Voz IA Feminina</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
   <div class="app-layout">
-    <!-- Top Desktop Navigation Bar -->
+    <!-- Clean Top Header -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <span class="wave-bar"></span>
-          <span class="wave-bar"></span>
-          <span class="wave-bar"></span>
-        </div>
-        <div>
-          <h1>VOXPAD <span class="ver-badge">v2.0</span></h1>
-          <p class="subtitle">Soundpad 8D • Voz IA Feminina • Discord & Valorant</p>
+      <div class="topbar-left">
+        <button id="btnMenuToggle" class="menu-burger-btn" title="Abrir menu de configurações (Áudio, 8D, Voz por Texto e Sistema)" aria-label="Abrir menu">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span class="wave-bar"></span>
+            <span class="wave-bar"></span>
+            <span class="wave-bar"></span>
+          </div>
+          <div>
+            <h1>VOXPAD <span class="ver-badge">v3.0</span></h1>
+            <p class="subtitle">Soundpad & Voz IA Feminina</p>
+          </div>
         </div>
       </div>
 
       <nav class="main-nav" role="tablist" aria-label="Navegação principal">
         <button id="navTabDeck" class="nav-tab active" data-view="deck" role="tab" aria-selected="true">
-          🎛️ Soundpad & Voz IA
+          🎵 Soundpad
         </button>
-        <button id="navTabAudio" class="nav-tab" data-view="audio" role="tab" aria-selected="false">
-          🎙️ Áudio & Microfone
-          <span id="navAudioDot" class="nav-dot dot-warn" title="Configure um cabo virtual para enviar ao Discord/Valorant"></span>
+        <button id="navTabVoice" class="nav-tab" data-view="voice" role="tab" aria-selected="false">
+          👩 Voz IA (Ao Vivo)
+          <span id="navVoiceDot" class="nav-dot dot-off"></span>
         </button>
       </nav>
 
-      <div class="topbar-status">
-        <button id="btnAudioEngine" class="toggle-pill pill-warn" title="Clique para ativar o motor de áudio">
+      <div class="topbar-right">
+        <button id="btnAudioEngine" class="toggle-pill pill-warn" title="Clique para ativar ou pausar o motor de áudio">
           <span class="pill-dot"></span>
           <span id="audioEngineLabel">Ativar Áudio</span>
-        </button>
-        <button id="btnHotkeysToggle" class="toggle-pill pill-off" title="Ativar ou desativar atalhos globais (funcionam dentro do Valorant)">
-          <span class="pill-dot"></span>
-          <span id="hotkeyLabel">Atalhos: ...</span>
         </button>
       </div>
     </header>
 
-    <!-- VIEW 1: SOUNDPAD DECK + 8D + AI VOICE -->
+    <!-- VIEW 1: CLEAN FULL-WIDTH SOUNDPAD DECK -->
     <main id="viewDeck" class="workspace-view active">
-      <div class="studio-grid">
-        <!-- Main Pad Deck -->
-        <section class="panel deck-panel" id="dropZone">
-          <div class="deck-toolbar">
-            <div class="tabs-row" id="categoryTabs"></div>
+      <section class="panel deck-panel" id="dropZone">
+        <div class="deck-toolbar">
+          <div class="tabs-row" id="categoryTabs"></div>
 
-            <div class="deck-actions">
-              <button id="btnOverlapToggle" class="toggle-pill pill-off" title="OFF = 1 som por vez (clicar no botão tocando para o som). ON = permite tocar vários sons juntos.">
-                <span class="pill-dot"></span>
-                <span id="overlapLabel">Sobrepor: OFF</span>
-              </button>
-              <button id="btnRestorePresets" class="btn btn-ghost btn-sm" title="Restaurar efeitos prontos (Toc-Toc 8D, Porta, etc.)">
-                ↻ Presets
-              </button>
-              <button id="btnOpenUploadModal" class="btn btn-accent btn-sm">
-                + Adicionar MP3 / Áudio
-              </button>
-            </div>
-          </div>
-
-          <div id="dropOverlay" class="drop-overlay hidden">
-            Solte seu arquivo MP3 / WAV aqui para adicionar ao Soundpad
-          </div>
-
-          <div id="padGrid" class="pad-grid"></div>
-        </section>
-
-        <!-- Right Rack: Live 8D Engine + AI Female Voice -->
-        <aside class="rack-col">
-          <!-- Live 8D Spatial Engine -->
-          <section class="panel spatial-panel">
-            <div class="panel-head">
-              <h2>Motor Espacial 8D</h2>
-              <span id="spatialStatusPill" class="state-badge state-neutral">MODO PADRÃO</span>
-            </div>
-
-            <p id="spatialStatusDesc" class="status-helper">
-              Cada botão toca com o efeito próprio. Clique em um modo abaixo para aplicar ao vivo em tudo:
-            </p>
-
-            <div class="mode-grid" id="spatialModeButtons">
-              <button data-mode="normal" class="mode-btn active">
-                <span class="m-dot"></span> Normal (Padrão)
-              </button>
-              <button data-mode="orbit" class="mode-btn">
-                <span class="m-dot"></span> 🌀 Órbita 8D 360°
-              </button>
-              <button data-mode="pingpong" class="mode-btn">
-                <span class="m-dot"></span> 🎧 Esq ↔ Dir
-              </button>
-              <button data-mode="left" class="mode-btn">
-                <span class="m-dot"></span> ◀ Só Esquerda
-              </button>
-              <button data-mode="right" class="mode-btn">
-                <span class="m-dot"></span> ▶ Só Direita
-              </button>
-              <button data-mode="door" class="mode-btn">
-                <span class="m-dot"></span> 🚪 Porta (Valorant)
-              </button>
-              <button data-mode="manual" class="mode-btn mode-btn-wide">
-                <span class="m-dot"></span> 🎯 Manual — Arraste o ponto no radar abaixo
-              </button>
-            </div>
-
-            <div class="radar-wrap">
-              <canvas id="spatialRadar" width="240" height="176"></canvas>
-              <button id="btnTestSpatial" class="btn btn-secondary btn-sm btn-full">
-                🔊 Testar Efeito 8D no Fone
-              </button>
-            </div>
-
-            <div class="spatial-sliders">
-              <div class="slider-row">
-                <span>Velocidade 8D</span>
-                <input type="range" id="rangeOrbitSpeed" min="0.12" max="1.6" step="0.04" value="0.40" />
-                <strong id="valOrbitSpeed">0.40 Hz</strong>
-              </div>
-              <div class="slider-row">
-                <span>Reverb Sala</span>
-                <input type="range" id="rangeReverbWet" min="0" max="0.7" step="0.02" value="0.24" />
-                <strong id="valReverbWet">24%</strong>
-              </div>
-            </div>
-          </section>
-
-          <!-- AI Female Voice Studio -->
-          <section class="panel tts-panel">
-            <div class="panel-head">
-              <h2>Voz IA Feminina</h2>
-              <span class="state-badge state-cyan">GRATUITA PT-BR</span>
-            </div>
-
-            <div class="field-group">
-              <label for="selectTtsVoice">Voz Feminina Neural</label>
-              <select id="selectTtsVoice"></select>
-            </div>
-
-            <div class="field-group">
-              <label for="ttsText">Digite o que a IA vai falar <span class="hint-inline">(Ctrl+Enter fala)</span></label>
-              <textarea id="ttsText" rows="3" maxlength="450" placeholder="Ex.: Ei, tem alguém batendo na sua porta? Vai lá ver..."></textarea>
-            </div>
-
-            <div class="quick-phrases">
-              <button type="button" class="chip" data-phrase="Oi gente, alguém aí ouviu essa batida na porta?">Porta?</button>
-              <button type="button" class="chip" data-phrase="Cuidado atrás de você! Olha as costas!">Costas!</button>
-              <button type="button" class="chip" data-phrase="Boa jogada! Esse clutch foi absurdo.">Clutch!</button>
-              <button type="button" class="chip" data-phrase="Eu juro que estou falando no seu ouvido esquerdo agora.">Ouvido Esq</button>
-            </div>
-
-            <div class="tts-controls">
-              <div class="slider-row">
-                <span>Velocidade</span>
-                <input type="range" id="rangeTtsRate" min="-35" max="50" step="5" value="0" />
-                <strong id="valTtsRate">Normal</strong>
-              </div>
-              <div class="slider-row">
-                <span>Tom (Pitch)</span>
-                <input type="range" id="rangeTtsPitch" min="-20" max="30" step="2" value="0" />
-                <strong id="valTtsPitch">Natural</strong>
-              </div>
-              <div class="field-group inline-field">
-                <label for="selectTtsSpatial">Efeito na Fala</label>
-                <select id="selectTtsSpatial">
-                  <option value="normal">Normal (Centro)</option>
-                  <option value="orbit">🌀 Órbita 8D 360°</option>
-                  <option value="pingpong">🎧 Esq ↔ Dir</option>
-                  <option value="left">◀ Só Ouvido Esquerdo</option>
-                  <option value="right">▶ Só Ouvido Direito</option>
-                  <option value="door">🚪 Atrás da Porta (Valorant)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="tts-actions">
-              <button id="btnTtsSpeak" class="btn btn-primary">▶ Falar Agora</button>
-              <button id="btnTtsSavePad" class="btn btn-secondary">+ Salvar Botão</button>
-            </div>
-          </section>
-        </aside>
-      </div>
-    </main>
-
-    <!-- VIEW 2: AUDIO ROUTING, MIC & RVC SETUP -->
-    <main id="viewAudio" class="workspace-view">
-      <section class="panel">
-        <div class="panel-head">
-          <div>
-            <h2>Fluxo de Áudio (Microfone → VoxPad → Discord / Valorant)</h2>
-            <p class="panel-sub">Configure os 3 passos abaixo. Tudo fica salvo automaticamente ao reabrir o app.</p>
-          </div>
-          <button id="btnRefreshDevices" class="btn btn-secondary btn-sm">↻ Atualizar Dispositivos</button>
-        </div>
-
-        <div class="signal-chain">
-          <!-- Step 1: Mic Input -->
-          <div class="chain-card" id="cardMicRoute">
-            <div class="chain-header">
-              <span class="step-num">1</span>
-              <div class="chain-titles">
-                <h3>Microfone de Entrada</h3>
-                <p>Seu microfone físico ou saída do W-Okada RVC</p>
-              </div>
-              <button id="btnMicSwitchCard" class="switch-btn off" aria-pressed="false">
-                <span class="switch-thumb"></span>
-                <span class="switch-text">OFF</span>
-              </button>
-            </div>
-
-            <div class="field-group">
-              <label for="selectMicInput">Dispositivo de Entrada</label>
-              <select id="selectMicInput"></select>
-            </div>
-
-            <div class="slider-row">
-              <span>Ganho Mic</span>
-              <input type="range" id="rangeMicGain" min="0" max="2" step="0.05" value="1" />
-              <strong id="valMicGain">100%</strong>
-            </div>
-
-            <div class="sub-toggle-row">
-              <div>
-                <strong>Ouvir minha própria voz no fone</strong>
-                <p>Ligue para testar seu microfone (desligue ao jogar para não dar eco)</p>
-              </div>
-              <button id="btnMicSelfMonitor" class="switch-btn off" aria-pressed="false">
-                <span class="switch-thumb"></span>
-                <span class="switch-text">OFF</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="chain-arrow" aria-hidden="true">➔</div>
-
-          <!-- Step 2: Virtual Mic Output -->
-          <div class="chain-card" id="cardVirtualRoute">
-            <div class="chain-header">
-              <span class="step-num">2</span>
-              <div class="chain-titles">
-                <h3>Saída p/ Discord & Valorant</h3>
-                <p>Selecione <code>CABLE Input</code> ou <code>VoiceMeeter Input</code></p>
-              </div>
-              <span id="virtualStatusBadge" class="state-badge state-warn">SEM CABO</span>
-            </div>
-
-            <div class="field-group">
-              <label for="selectVirtualOut">Dispositivo Virtual de Saída</label>
-              <select id="selectVirtualOut"></select>
-            </div>
-
-            <div class="slider-row">
-              <span>Vol. na Call</span>
-              <input type="range" id="rangeVirtualVol" min="0" max="1.8" step="0.05" value="0.95" />
-              <strong id="valVirtualVol">95%</strong>
-            </div>
-
-            <div id="virtualCableWarning" class="cable-warning hidden">
-              <p id="virtualCableWarningText">
-                Para o som sair no <strong>Valorant</strong> e no <strong>Discord</strong>, instale o <strong>VB-Cable</strong> gratuito, reinicie o PC e selecione <code>CABLE Input</code> acima.
-              </p>
-              <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener noreferrer" class="btn btn-accent btn-sm btn-full">
-                ⬇ Baixar VB-Cable Grátis (vb-audio.com)
-              </a>
-            </div>
-
-            <button id="btnTestVirtualCall" class="btn btn-secondary btn-sm btn-full">
-              🔊 Testar Som na Saída (Olhe as barras ESQ/DIR)
+          <div class="deck-actions">
+            <button id="btnOverlapToggle" class="toggle-pill pill-off" title="OFF = 1 som por vez (clicar novamente para o som). ON = sobrepor vários sons.">
+              <span class="pill-dot"></span>
+              <span id="overlapLabel">Sobrepor: OFF</span>
+            </button>
+            <button id="btnOpenUploadModal" class="btn btn-accent btn-sm">
+              + Adicionar MP3 / Áudio
             </button>
           </div>
+        </div>
 
-          <div class="chain-arrow" aria-hidden="true">➔</div>
+        <div id="dropOverlay" class="drop-overlay hidden">
+          Solte seu arquivo MP3 / WAV aqui para adicionar ao Soundpad
+        </div>
 
-          <!-- Step 3: Local Headphone Monitor -->
-          <div class="chain-card" id="cardMonitorRoute">
-            <div class="chain-header">
-              <span class="step-num">3</span>
-              <div class="chain-titles">
-                <h3>Seu Fone (Monitor Local)</h3>
-                <p>O que só você escuta (sem retorno da sua voz)</p>
-              </div>
-              <button id="btnMonitorSwitchCard" class="switch-btn on" aria-pressed="true">
-                <span class="switch-thumb"></span>
-                <span class="switch-text">ON</span>
-              </button>
+        <div id="padGrid" class="pad-grid"></div>
+      </section>
+    </main>
+
+    <!-- VIEW 2: UNIFIED REAL-TIME AI FEMALE VOICE (RVC) -->
+    <main id="viewVoice" class="workspace-view">
+      <!-- Top Hero Control Card -->
+      <section class="panel voice-hero" id="rvcHeroCard">
+        <div class="voice-hero-left">
+          <div class="voice-avatar" id="rvcHeroAvatar">👩</div>
+          <div>
+            <div class="voice-title-row">
+              <h2>Voz Feminina em Tempo Real</h2>
+              <span id="rvcEngineBadge" class="state-badge state-neutral">MOTOR DESLIGADO</span>
             </div>
+            <p id="rvcHeroSub" class="panel-sub">
+              Transforme sua voz ao vivo usando sua GPU NVIDIA. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz no Discord/Valorant.
+            </p>
+          </div>
+        </div>
 
-            <div class="field-group">
-              <label for="selectMonitorOut">Dispositivo do Seu Fone</label>
-              <select id="selectMonitorOut"></select>
-            </div>
+        <div class="voice-hero-actions">
+          <button id="btnRvcMasterToggle" class="btn btn-voice-big off" disabled>
+            ▶ ATIVAR VOZ IA
+          </button>
+        </div>
+      </section>
 
-            <div class="slider-row">
-              <span>Vol. Fone</span>
-              <input type="range" id="rangeMonitorVol" min="0" max="1.5" step="0.05" value="0.85" />
-              <strong id="valMonitorVol">85%</strong>
+      <!-- Setup Card (shown cleanly when RVC Engine is offline) -->
+      <section id="rvcOfflineCard" class="panel rvc-setup-card">
+        <div class="rvc-setup-content">
+          <div>
+            <h3>Conectar Motor de Voz IA (RTX 3050)</h3>
+            <p class="panel-sub">
+              Selecione 1 única vez a pasta onde você extraiu o motor (<code>MMVCServerSIO.exe</code>). Depois disso, o VoxPad inicia e fecha o motor automaticamente em segundo plano — sem abrir janelas extras.
+            </p>
+            <div class="rvc-path-box">
+              <span>Pasta configurada:</span>
+              <code id="rvcDirDisplay">Nenhuma pasta selecionada</code>
             </div>
-            <p class="card-tip">Você pode silenciar o monitor local sem cortar o som que vai para a call.</p>
+          </div>
+
+          <div class="rvc-setup-buttons">
+            <button id="btnRvcPickFolder" class="btn btn-secondary">
+              📁 Escolher Pasta do Motor RVC
+            </button>
+            <button id="btnRvcStartEngine" class="btn btn-primary">
+              ⚡ Iniciar Motor em Segundo Plano
+            </button>
+            <button id="btnRvcRefreshStatus" class="btn btn-ghost btn-sm">
+              ↻ Já abri por fora? Conectar agora
+            </button>
           </div>
         </div>
       </section>
 
-      <!-- Clean Setup Checklist Cards -->
-      <div class="setup-cards-grid">
-        <section class="panel guide-card">
-          <h3>Checklist no Discord</h3>
-          <ol>
-            <li>Vá em <strong>Voz e Vídeo → Dispositivo de Entrada</strong> e selecione <code>CABLE Output</code> (ou <code>VoiceMeeter Output</code>).</li>
-            <li>Desative <strong>Supressão de Ruído (Krisp)</strong> → coloque <strong>Nenhum</strong>.</li>
-            <li>Desative <strong>Cancelamento de Eco</strong> e <strong>Controle Automático de Ganho</strong>.</li>
-            <li>Ajuste a sensibilidade manualmente (ou use <em>Push-to-Talk</em>).</li>
-          </ol>
+      <!-- Active Voice Controls (shown cleanly once RVC Engine is connected) -->
+      <div id="rvcActiveWorkspace" class="voice-grid hidden">
+        <!-- Left: Voice Models Grid -->
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Escolha a Voz Feminina</h2>
+              <p class="panel-sub">Clique em um modelo para trocar sua voz na hora.</p>
+            </div>
+            <button id="btnOpenRvcUpload" class="btn btn-accent btn-sm">+ Adicionar Modelo (.pth)</button>
+          </div>
+
+          <div id="rvcModelsGrid" class="rvc-models-grid"></div>
         </section>
 
-        <section class="panel guide-card">
-          <h3>Checklist no Valorant</h3>
-          <ol>
-            <li>Vá em <strong>Configurações → Áudio → Chat de Voz</strong>.</li>
-            <li>Selecione <code>CABLE Output</code> (ou <code>VoiceMeeter Output</code>) como microfone.</li>
-            <li>Use o preset <strong>Toc-Toc Porta (Valorant)</strong> para enganar até no chat mono do jogo.</li>
-            <li>Feche a janela do VoxPad se quiser: ele fica na <strong>bandeja do Windows</strong> respondendo aos atalhos <code>Ctrl+Alt+Num1..9</code> e <code>Num0</code> (Parar Tudo).</li>
-          </ol>
-        </section>
+        <!-- Right: Friendly Voice Tuning -->
+        <section class="panel rvc-tuning-panel">
+          <div class="panel-head">
+            <h2>Ajustes da Voz</h2>
+            <span id="rvcGpuLabel" class="state-badge state-cyan">GPU</span>
+          </div>
 
-        <section class="panel guide-card">
-          <h3>Voz Feminina Tempo Real (RTX 3050 8GB)</h3>
-          <ol>
-            <li>No <strong>W-Okada RVC</strong> (CUDA): Entrada = <em>Seu Mic</em>, Saída = <code>CABLE Input</code>.</li>
-            <li>Configuração ideal: F0 = <code>rmvpe</code> ou <code>fcpe</code>, Chunk = <code>192–256</code>, Extra = <code>8192</code>, Tune = <code>+10 a +12</code>.</li>
-            <li>Aqui no VoxPad: Entrada Mic = <code>CABLE Output</code> (<strong>ON</strong>) e Saída Virtual = <code>VoiceMeeter Input</code>.</li>
-            <li>Selecione <code>VoiceMeeter Output</code> no Discord e Valorant.</li>
-          </ol>
+          <div class="tuning-block">
+            <div class="tuning-label-row">
+              <strong>Tom da Voz (Pitch)</strong>
+              <span id="rvcTuneVal" class="state-badge state-neutral">+10</span>
+            </div>
+            <input type="range" id="rangeRvcTune" min="-12" max="20" step="1" value="10" />
+            <div class="quick-chips">
+              <button type="button" class="chip rvc-tune-preset" data-tune="8">+8 Suave</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="10">+10 Natural</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="12">+12 Feminina</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="14">+14 Aguda</button>
+            </div>
+          </div>
+
+          <div class="tuning-block">
+            <strong>Velocidade vs. Qualidade</strong>
+            <div class="preset-3-grid" id="rvcQualityPresets">
+              <button type="button" class="preset-card" data-f0="fcpe" data-chunk="192">
+                <strong>⚡ Mais Rápida</strong>
+                <span>Menor atraso</span>
+              </button>
+              <button type="button" class="preset-card active" data-f0="rmvpe" data-chunk="256">
+                <strong>✨ Equilibrada</strong>
+                <span>Recomendada</span>
+              </button>
+              <button type="button" class="preset-card" data-f0="rmvpe" data-chunk="384">
+                <strong>🎯 Máxima</strong>
+                <span>Mais limpa</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="sub-toggle-row">
+            <div>
+              <strong>Ouvir minha voz feminina (Teste)</strong>
+              <p>Ligue para testar no seu fone; desligue antes da partida</p>
+            </div>
+            <button id="btnRvcMonitorToggle" class="switch-btn off" aria-pressed="false">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">OFF</span>
+            </button>
+          </div>
+
+          <div class="rvc-devices-box">
+            <div class="field-group">
+              <label for="selectRvcInput">Microfone da Voz IA</label>
+              <select id="selectRvcInput"></select>
+            </div>
+            <div class="field-group">
+              <label for="selectRvcOutput">Saída da Voz IA (Valorant / Discord)</label>
+              <select id="selectRvcOutput"></select>
+            </div>
+            <div class="field-group">
+              <label for="selectRvcMonitorDevice">Seu Fone (para o botão de Teste)</label>
+              <select id="selectRvcMonitorDevice"></select>
+            </div>
+          </div>
+
+          <div class="rvc-footer-actions">
+            <button id="btnRvcApplyDevices" class="btn btn-secondary btn-sm">Salvar Dispositivos</button>
+            <button id="btnRvcStopEngine" class="btn btn-danger-outline btn-sm">Desligar Motor GPU</button>
+          </div>
         </section>
       </div>
     </main>
@@ -343,9 +216,14 @@
     <!-- PERSISTENT BOTTOM CONTROL DOCK -->
     <footer class="control-dock">
       <div class="dock-left">
-        <button id="btnDockMic" class="dock-toggle off" title="Ativar/desativar passagem do seu microfone para o cabo virtual">
+        <button id="btnDockRvc" class="dock-toggle off" title="Ativar/desativar Voz Feminina em tempo real (desliga mic normal automaticamente)">
           <span class="dock-indicator"></span>
-          <span id="dockMicLabel">🎙️ MIC NA CALL: OFF</span>
+          <span id="dockRvcLabel">👩 VOZ IA: OFF</span>
+        </button>
+
+        <button id="btnDockMic" class="dock-toggle off" title="Ativar/desativar seu microfone normal no cabo virtual (desliga Voz IA automaticamente)">
+          <span class="dock-indicator"></span>
+          <span id="dockMicLabel">🎙️ MIC NORMAL: OFF</span>
         </button>
 
         <button id="btnDockMonitor" class="dock-toggle on" title="Ativar/silenciar o retorno do soundpad no seu fone">
@@ -353,9 +231,9 @@
           <span id="dockMonitorLabel">🎧 FONE: ON</span>
         </button>
 
-        <button id="btnDockVirtualStatus" class="dock-status warn" title="Clique para configurar a saída virtual do Discord/Valorant">
+        <button id="btnDockVirtualStatus" class="dock-status warn" title="Clique para abrir as configurações de Áudio & Cabo Virtual">
           <span class="dock-dot"></span>
-          <span id="dockVirtualLabel">Sem Cabo Virtual</span>
+          <span id="dockVirtualLabel">Cabo Virtual</span>
         </button>
       </div>
 
@@ -381,6 +259,233 @@
       </div>
     </footer>
   </div>
+
+  <!-- HAMBURGER MENU DRAWER (Organized Settings & Advanced Tools) -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="settingsDrawer" class="settings-drawer" aria-hidden="true">
+    <div class="drawer-header">
+      <h2>Configurações & Extras</h2>
+      <button id="btnCloseDrawer" class="btn-icon" aria-label="Fechar menu">✕</button>
+    </div>
+
+    <div class="drawer-tabs" id="drawerTabs">
+      <button class="dtab active" data-dtab="audio">🎙️ Áudio</button>
+      <button class="dtab" data-dtab="spatial">🌀 8D</button>
+      <button class="dtab" data-dtab="tts">💬 Texto</button>
+      <button class="dtab" data-dtab="system">⚙️ Sistema</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- Drawer Tab 1: Audio & Virtual Cable -->
+      <section class="drawer-pane active" data-dpane="audio">
+        <div class="drawer-section-head">
+          <h3>Roteamento de Áudio</h3>
+          <button id="btnRefreshDevices" class="btn btn-ghost btn-sm">↻ Atualizar</button>
+        </div>
+
+        <div class="drawer-card" id="cardVirtualRoute">
+          <div class="drawer-card-row">
+            <strong>Saída p/ Discord & Valorant</strong>
+            <span id="virtualStatusBadge" class="state-badge state-warn">SEM CABO</span>
+          </div>
+          <select id="selectVirtualOut"></select>
+          <div class="slider-row">
+            <span>Vol. na Call</span>
+            <input type="range" id="rangeVirtualVol" min="0" max="1.8" step="0.05" value="0.95" />
+            <strong id="valVirtualVol">95%</strong>
+          </div>
+          <div id="virtualCableWarning" class="cable-warning hidden">
+            <p id="virtualCableWarningText">
+              Instale o <strong>VB-Cable</strong> gratuito, reinicie o PC e selecione <code>CABLE Input</code>.
+            </p>
+            <button type="button" id="btnInstallVbCable" class="btn btn-accent btn-sm btn-full">
+              ⚡ Instalar VB-Cable Automaticamente
+            </button>
+            <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm btn-full">
+              Abrir site oficial (vb-audio.com)
+            </a>
+          </div>
+          <button id="btnTestVirtualCall" class="btn btn-secondary btn-sm btn-full">🔊 Testar Som na Saída</button>
+        </div>
+
+        <div class="drawer-card" id="cardMicRoute">
+          <div class="drawer-card-row">
+            <strong>Microfone Normal</strong>
+            <button id="btnMicSwitchCard" class="switch-btn off" aria-pressed="false">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">OFF</span>
+            </button>
+          </div>
+          <select id="selectMicInput"></select>
+          <div class="slider-row">
+            <span>Ganho Mic</span>
+            <input type="range" id="rangeMicGain" min="0" max="2" step="0.05" value="1" />
+            <strong id="valMicGain">100%</strong>
+          </div>
+          <div class="sub-toggle-row">
+            <div>
+              <strong>Ouvir minha voz no fone</strong>
+              <p>Desligue ao jogar para evitar eco</p>
+            </div>
+            <button id="btnMicSelfMonitor" class="switch-btn off" aria-pressed="false">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">OFF</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="drawer-card" id="cardMonitorRoute">
+          <div class="drawer-card-row">
+            <strong>Seu Fone (Monitor Local)</strong>
+            <button id="btnMonitorSwitchCard" class="switch-btn on" aria-pressed="true">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">ON</span>
+            </button>
+          </div>
+          <select id="selectMonitorOut"></select>
+          <div class="slider-row">
+            <span>Vol. Fone</span>
+            <input type="range" id="rangeMonitorVol" min="0" max="1.5" step="0.05" value="0.85" />
+            <strong id="valMonitorVol">85%</strong>
+          </div>
+        </div>
+
+        <div class="drawer-card mini-checklist">
+          <strong>Checklist Rápido Discord & Valorant</strong>
+          <ul>
+            <li><strong>Discord:</strong> Entrada = <code>CABLE Output</code>. Desative <em>Krisp / Supressão de Ruído</em>, <em>Cancelamento de Eco</em> e <em>Controle Automático de Ganho</em>.</li>
+            <li><strong>Valorant:</strong> Entrada = <code>CABLE Output</code> | Saída = seu Fone USB. Teste com <em>Teste de loopback</em>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Drawer Tab 2: Spatial 8D Engine (Advanced) -->
+      <section class="drawer-pane" data-dpane="spatial">
+        <div class="drawer-section-head">
+          <h3>Motor Espacial 8D (Avançado)</h3>
+          <span id="spatialStatusPill" class="state-badge state-neutral">PADRÃO</span>
+        </div>
+        <p id="spatialStatusDesc" class="status-helper">
+          Cada botão toca com o efeito próprio. Escolha um modo abaixo para sobrescrever ao vivo:
+        </p>
+
+        <div class="mode-grid" id="spatialModeButtons">
+          <button data-mode="normal" class="mode-btn active"><span class="m-dot"></span> Normal</button>
+          <button data-mode="orbit" class="mode-btn"><span class="m-dot"></span> 🌀 Órbita 8D</button>
+          <button data-mode="pingpong" class="mode-btn"><span class="m-dot"></span> 🎧 Esq ↔ Dir</button>
+          <button data-mode="left" class="mode-btn"><span class="m-dot"></span> ◀ Só Esq</button>
+          <button data-mode="right" class="mode-btn"><span class="m-dot"></span> ▶ Só Dir</button>
+          <button data-mode="door" class="mode-btn"><span class="m-dot"></span> 🚪 Porta</button>
+          <button data-mode="manual" class="mode-btn mode-btn-wide"><span class="m-dot"></span> 🎯 Manual (Arraste no Radar)</button>
+        </div>
+
+        <div class="radar-wrap">
+          <canvas id="spatialRadar" width="240" height="176"></canvas>
+          <button id="btnTestSpatial" class="btn btn-secondary btn-sm btn-full">🔊 Testar Efeito 8D no Fone</button>
+        </div>
+
+        <div class="spatial-sliders">
+          <div class="slider-row">
+            <span>Velocidade 8D</span>
+            <input type="range" id="rangeOrbitSpeed" min="0.12" max="1.6" step="0.04" value="0.40" />
+            <strong id="valOrbitSpeed">0.40 Hz</strong>
+          </div>
+          <div class="slider-row">
+            <span>Reverb Sala</span>
+            <input type="range" id="rangeReverbWet" min="0" max="0.7" step="0.02" value="0.24" />
+            <strong id="valReverbWet">24%</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Drawer Tab 3: Text-to-Speech (Optional Studio) -->
+      <section class="drawer-pane" data-dpane="tts">
+        <div class="drawer-section-head">
+          <h3>Voz Feminina por Texto</h3>
+          <span class="state-badge state-cyan">6 VOZES HD</span>
+        </div>
+        <p class="status-helper">Digite uma frase para a IA falar agora ou salve como botão fixo no Soundpad.</p>
+
+        <div class="field-group">
+          <label for="selectTtsVoice">Voz Neural PT-BR</label>
+          <select id="selectTtsVoice"></select>
+        </div>
+
+        <div class="field-group">
+          <label for="ttsText">Texto <span class="hint-inline">(Ctrl+Enter fala)</span></label>
+          <textarea id="ttsText" rows="3" maxlength="450" placeholder="Ex.: Ei, tem alguém batendo na sua porta?"></textarea>
+        </div>
+
+        <div class="quick-chips">
+          <button type="button" class="chip" data-phrase="Oi gente, alguém aí ouviu essa batida na porta?">Porta?</button>
+          <button type="button" class="chip" data-phrase="Cuidado atrás de você! Olha as costas!">Costas!</button>
+          <button type="button" class="chip" data-phrase="Boa jogada! Esse clutch foi absurdo.">Clutch!</button>
+        </div>
+
+        <div class="tts-controls">
+          <div class="slider-row">
+            <span>Velocidade</span>
+            <input type="range" id="rangeTtsRate" min="-35" max="50" step="5" value="0" />
+            <strong id="valTtsRate">Normal</strong>
+          </div>
+          <div class="slider-row">
+            <span>Tom (Pitch)</span>
+            <input type="range" id="rangeTtsPitch" min="-20" max="30" step="2" value="0" />
+            <strong id="valTtsPitch">Natural</strong>
+          </div>
+          <div class="field-group">
+            <label for="selectTtsSpatial">Efeito na Fala</label>
+            <select id="selectTtsSpatial">
+              <option value="normal">Normal (Centro)</option>
+              <option value="orbit">🌀 Órbita 8D</option>
+              <option value="pingpong">🎧 Esq ↔ Dir</option>
+              <option value="left">◀ Só Esquerda</option>
+              <option value="right">▶ Só Direita</option>
+              <option value="door">🚪 Atrás da Porta</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="tts-actions">
+          <button id="btnTtsSpeak" class="btn btn-primary">▶ Falar Agora</button>
+          <button id="btnTtsSavePad" class="btn btn-secondary">+ Salvar Botão</button>
+        </div>
+      </section>
+
+      <!-- Drawer Tab 4: System, Hotkeys & RVC Path -->
+      <section class="drawer-pane" data-dpane="system">
+        <div class="drawer-section-head">
+          <h3>Sistema & Atalhos</h3>
+        </div>
+
+        <div class="drawer-card">
+          <div class="drawer-card-row">
+            <div>
+              <strong>Atalhos Globais no Windows</strong>
+              <p class="card-sub">Dispare sons dentro do Valorant (<code>Ctrl+Alt+Num1..9</code> e <code>Num0</code> para parar)</p>
+            </div>
+            <button id="btnHotkeysToggle" class="switch-btn on" aria-pressed="true">
+              <span class="switch-thumb"></span>
+              <span id="hotkeyLabel" class="switch-text">ON</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="drawer-card">
+          <strong>Pasta do Motor de Voz IA (RVC)</strong>
+          <p class="card-sub">Pasta onde está o <code>MMVCServerSIO.exe</code> (salva automaticamente neste PC).</p>
+          <code id="rvcDirDrawerDisplay" class="code-block">Nenhuma pasta configurada</code>
+          <button id="btnRvcPickFolderDrawer" class="btn btn-secondary btn-sm btn-full">📁 Trocar Pasta do Motor RVC</button>
+        </div>
+
+        <div class="drawer-card">
+          <strong>Presets do Soundpad</strong>
+          <p class="card-sub">Restaura os 6 efeitos iniciais (Toc-Toc 8D, Toc-Toc Porta, Ping Falso, etc.) se você apagou algum.</p>
+          <button id="btnRestorePresets" class="btn btn-ghost btn-sm btn-full">↻ Restaurar Presets Iniciais</button>
+        </div>
+      </section>
+    </div>
+  </aside>
 
   <!-- Upload New Audio Modal -->
   <div id="uploadModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
@@ -430,14 +535,14 @@
             <input type="text" id="uploadPadHotkey" placeholder="Ex.: Ctrl+Alt+Numpad7" />
           </div>
           <div class="field-group">
-            <label for="uploadPadSpatial">Efeito Espacial 8D</label>
+            <label for="uploadPadSpatial">Efeito Espacial</label>
             <select id="uploadPadSpatial">
               <option value="normal">Normal (Original)</option>
               <option value="orbit">🌀 Órbita 8D 360°</option>
-              <option value="pingpong">🎧 Esq ↔ Dir (Ping-Pong)</option>
-              <option value="left">◀ Só Ouvido Esquerdo</option>
-              <option value="right">▶ Só Ouvido Direito</option>
-              <option value="door">🚪 Atrás da Porta (Valorant)</option>
+              <option value="pingpong">🎧 Esq ↔ Dir</option>
+              <option value="left">◀ Só Esquerda</option>
+              <option value="right">▶ Só Direita</option>
+              <option value="door">🚪 Porta (Valorant)</option>
             </select>
           </div>
         </div>
@@ -451,6 +556,30 @@
         <div class="modal-footer">
           <button type="button" id="btnCancelUpload" class="btn btn-ghost">Cancelar</button>
           <button type="submit" id="btnSubmitUpload" class="btn btn-primary" disabled>+ Adicionar ao Soundpad</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Upload New RVC Model (.pth) Modal -->
+  <div id="rvcUploadModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rvcUploadTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="rvcUploadTitle">Adicionar Modelo de Voz (.pth)</h3>
+        <button id="btnCloseRvcUpload" class="btn-icon" aria-label="Fechar">✕</button>
+      </div>
+      <form id="rvcUploadForm" class="modal-body">
+        <div class="field-group">
+          <label for="rvcPthInput">Arquivo do Modelo (<code>.pth</code> — obrigatório)</label>
+          <input type="file" id="rvcPthInput" accept=".pth" required />
+        </div>
+        <div class="field-group">
+          <label for="rvcIndexInput">Arquivo <code>.index</code> (opcional — deixe vazio se travar)</label>
+          <input type="file" id="rvcIndexInput" accept=".index" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnCancelRvcUpload" class="btn btn-ghost">Cancelar</button>
+          <button type="submit" id="btnSubmitRvcUpload" class="btn btn-primary">Enviar Modelo</button>
         </div>
       </form>
     </div>

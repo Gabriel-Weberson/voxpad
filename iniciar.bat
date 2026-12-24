@@ -1,15 +1,15 @@
 @echo off
 chcp 65001 >nul
-title VoxPad 2.0 - Soundpad 8D e Voz IA
+title VoxPad 3.0 - Soundpad e Voz IA Feminina
 cd /d "%~dp0"
 
 echo ==================================================
-echo    VOXPAD 2.0 - Abrindo Aplicativo Desktop
+echo    VOXPAD 3.0 - Abrindo Aplicativo Desktop
 echo ==================================================
 echo.
 
-if exist "dist\VoxPad-2.0.0-Portable.exe" (
-    start "" "dist\VoxPad-2.0.0-Portable.exe"
+if exist "dist\VoxPad-3.0.0-Portable.exe" (
+    start "" "dist\VoxPad-3.0.0-Portable.exe"
     exit /b 0
 )
 
