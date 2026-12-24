@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { loadLibrary, updateSettings } from './store.js';
+import { getDataPaths, loadLibrary, updateSettings } from './store.js';
 
 const DEFAULT_RVC_URL = 'http://127.0.0.1:18888';
 
@@ -245,10 +245,31 @@ export class RvcBridge {
   constructor() {
     this.proc = null;
     this.hiderProc = null;
+    this.logFilePath = null;
     this.starting = false;
     this.lastLog = '';
     this.logLines = [];
     this.lastError = null;
+    this.lastFetchError = null;
+  }
+
+  _readLogTail(maxLines = 14) {
+    if (this.logFilePath && fs.existsSync(this.logFilePath)) {
+      try {
+        const text = fs.readFileSync(this.logFilePath, 'utf-8');
+        const lines = text
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (lines.length) {
+          this.lastLog = lines[lines.length - 1].slice(0, 160);
+          return lines.slice(-maxLines).map((l) => l.slice(0, 220));
+        }
+      } catch {
+        // Ignore transient lock
+      }
+    }
+    return this.logLines.slice(-maxLines);
   }
 
   _pushLog(chunk) {
@@ -312,9 +333,14 @@ export class RvcBridge {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(`${rvcUrl}/info`, { signal: controller.signal });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        this.lastFetchError = `HTTP ${res.status} em ${rvcUrl}/info`;
+        return null;
+      }
+      this.lastFetchError = null;
       return await res.json();
-    } catch {
+    } catch (err) {
+      this.lastFetchError = err?.cause?.code || err?.message || 'sem resposta';
       return null;
     } finally {
       clearTimeout(timer);
@@ -372,6 +398,7 @@ export class RvcBridge {
   async getStatus() {
     const cfg = this.getConfig();
     const rawInfo = await this.fetchInfo(1800);
+    const tail = this._readLogTail(12);
     return {
       connected: Boolean(rawInfo),
       starting: this.starting && !rawInfo,
@@ -379,8 +406,9 @@ export class RvcBridge {
       rvcDir: cfg.rvcDir,
       hasExecutable: cfg.hasExecutable,
       lastError: this.lastError,
+      lastFetchError: rawInfo ? null : this.lastFetchError,
       lastLog: this.lastLog,
-      logTail: this.logLines.slice(-10),
+      logTail: tail,
       info: this.normalizeInfo(rawInfo)
     };
   }
@@ -401,19 +429,29 @@ export class RvcBridge {
       throw new Error('Pasta do motor RVC não configurada. Clique em "Escolher Pasta do Motor RVC" primeiro.');
     }
 
-    if (this.proc && !this.proc.killed) {
+    if (this.proc && !this.proc.killed && this.starting) {
       return this.getStatus();
+    }
+    // If a previous launch timed out without connecting, restart cleanly
+    if (this.proc && !this.proc.killed && !this.starting) {
+      await this.stopEngine();
     }
 
     this.starting = true;
     this.lastError = null;
     this.logLines = [];
-    this._pushLog('Iniciando MMVCServerSIO.exe (UTF-8 / GPU)...');
     const args = buildRvcArgs(resolved.dir);
 
-    // Start the Win32 window hider FIRST so it is already compiled and watching BEFORE MMVCServerSIO spawns its white window!
+    // Redirect stdout/stderr to a real OS file descriptor (never a Node pipe!)
+    // so Windows PyInstaller + Uvicorn + multiprocessing NEVER deadlock on pipe buffers!
+    const { dataDir } = getDataPaths();
+    fs.mkdirSync(dataDir, { recursive: true });
+    this.logFilePath = path.join(dataDir, 'rvc-engine.log');
+    const logFd = fs.openSync(this.logFilePath, 'w');
+
+    // Pre-warm Win32 window hider so voice-changer-native-client is hidden immediately
     this._ensureHiderRunning();
-    await new Promise((r) => setTimeout(r, 900));
+    await new Promise((r) => setTimeout(r, 800));
 
     this.proc = spawn(resolved.exe, args, {
       cwd: resolved.dir,
@@ -424,14 +462,11 @@ export class RvcBridge {
         PYTHONIOENCODING: 'utf-8',
         PYTHONUNBUFFERED: '1'
       },
-      stdio: ['ignore', 'pipe', 'pipe']
+      stdio: ['ignore', logFd, logFd]
     });
-
-    this.proc.stdout?.setEncoding('utf-8');
-    this.proc.stdout?.on('data', (chunk) => this._pushLog(chunk));
-
-    this.proc.stderr?.setEncoding('utf-8');
-    this.proc.stderr?.on('data', (chunk) => this._pushLog(chunk));
+    try {
+      fs.closeSync(logFd);
+    } catch {}
 
     this.proc.on('exit', (code) => {
       this.starting = false;
@@ -445,7 +480,7 @@ export class RvcBridge {
     // Wait up to 60s for MMVCServerSIO HTTP API to finish loading PyTorch + CUDA models
     const deadline = Date.now() + 60000;
     while (Date.now() < deadline && this.proc) {
-      const info = await this.fetchInfo(1200);
+      const info = await this.fetchInfo(1500);
       if (info) {
         this.starting = false;
         const normalized = this.normalizeInfo(info);
@@ -460,7 +495,7 @@ export class RvcBridge {
 
     this.starting = false;
     if (!this.lastError) {
-      this.lastError = 'O motor RVC demorou mais que 60s para responder. Verifique se não há outro MMVCServerSIO aberto ou algum arquivo .index travando.';
+      this.lastError = `O motor RVC não respondeu em 60s (${this.lastFetchError || 'sem resposta'}).`;
     }
     return this.getStatus();
   }
