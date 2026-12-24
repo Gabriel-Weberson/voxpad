@@ -1,59 +1,46 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
+/**
+ * 100% live-verified FREE Microsoft Edge Neural female voices that speak PT-BR.
+ * MultilingualNeural voices are Microsoft's latest generation and sound dramatically
+ * more human and expressive than legacy neural voices.
+ */
 export const FEMALE_AI_VOICES = [
+  {
+    id: 'pt-BR-ThalitaMultilingualNeural',
+    label: 'Thalita HD (PT-BR Realista)',
+    style: 'Brasileira jovem, natural e expressiva (Recomendada)',
+    locale: 'pt-BR'
+  },
   {
     id: 'pt-BR-FranciscaNeural',
     label: 'Francisca (PT-BR)',
-    style: 'Natural e expressiva',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-ThalitaMultilingualNeural',
-    label: 'Thalita (PT-BR Jovem)',
-    style: 'Jovem, dinâmica e multilíngue',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-GiovannaNeural',
-    label: 'Giovanna (PT-BR)',
-    style: 'Suave e clara',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-BrendaNeural',
-    label: 'Brenda (PT-BR)',
-    style: 'Animada e descontraída',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-LeticiaNeural',
-    label: 'Letícia (PT-BR)',
-    style: 'Leve e amigável',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-ElzaNeural',
-    label: 'Elza (PT-BR)',
-    style: 'Firme e articulada',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-ManuelaNeural',
-    label: 'Manuela (PT-BR)',
-    style: 'Calma e acolhedora',
-    locale: 'pt-BR'
-  },
-  {
-    id: 'pt-BR-YaraNeural',
-    label: 'Yara (PT-BR)',
-    style: 'Grave e madura',
+    style: 'Brasileira clara e articulada',
     locale: 'pt-BR'
   },
   {
     id: 'en-US-AvaMultilingualNeural',
-    label: 'Ava (EN-US / PT-BR)',
-    style: 'Multilíngue estilo streamer',
+    label: 'Ava HD (Estilo Streamer)',
+    style: 'Jovem, animada e fluida em PT-BR',
     locale: 'en-US'
+  },
+  {
+    id: 'en-US-EmmaMultilingualNeural',
+    label: 'Emma HD (Suave)',
+    style: 'Calma, doce e super natural em PT-BR',
+    locale: 'en-US'
+  },
+  {
+    id: 'fr-FR-VivienneMultilingualNeural',
+    label: 'Vivienne HD (Expressiva)',
+    style: 'Timbre elegante e realista em PT-BR',
+    locale: 'fr-FR'
+  },
+  {
+    id: 'de-DE-SeraphinaMultilingualNeural',
+    label: 'Seraphina HD (Firme)',
+    style: 'Timbre envolvente e limpo em PT-BR',
+    locale: 'de-DE'
   }
 ];
 
@@ -80,7 +67,7 @@ function clampPitch(pitchHz) {
 
 /**
  * Synthesizes natural neural speech using Microsoft Edge TTS (100% free, no API key).
- * Returns an MP3 Buffer ready for direct Web Audio playback or disk persistence.
+ * Includes automatic single retry for transient WebSocket hiccups.
  */
 export async function synthesizeSpeech({ text, voice, rate = 0, pitch = 0 }) {
   const cleanText = String(text || '').trim().slice(0, 450);
@@ -88,32 +75,39 @@ export async function synthesizeSpeech({ text, voice, rate = 0, pitch = 0 }) {
     throw new Error('Digite um texto para a voz de IA falar.');
   }
 
-  const chosenVoice = ALLOWED_VOICES.has(voice) ? voice : 'pt-BR-FranciscaNeural';
-  const tts = new MsEdgeTTS({ connectionTimeoutMs: 10000, synthesisTimeoutMs: 25000 });
+  const chosenVoice = ALLOWED_VOICES.has(voice) ? voice : 'pt-BR-ThalitaMultilingualNeural';
+  let lastError = null;
 
-  try {
-    await tts.setMetadata(chosenVoice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-    const prosody = {
-      rate: clampRate(rate),
-      pitch: clampPitch(pitch)
-    };
-
-    const { audioStream } = tts.toStream(escapeXml(cleanText), prosody);
-    const chunks = [];
-    for await (const chunk of audioStream) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    }
-
-    const buffer = Buffer.concat(chunks);
-    if (buffer.length === 0) {
-      throw new Error('A síntese de voz retornou áudio vazio. Verifique a conexão com a internet.');
-    }
-    return buffer;
-  } finally {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const tts = new MsEdgeTTS({ connectionTimeoutMs: 10000, synthesisTimeoutMs: 25000 });
     try {
-      tts.close();
-    } catch {
-      // Ignore socket close error
+      await tts.setMetadata(chosenVoice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+      const prosody = {
+        rate: clampRate(rate),
+        pitch: clampPitch(pitch)
+      };
+
+      const { audioStream } = tts.toStream(escapeXml(cleanText), prosody);
+      const chunks = [];
+      for await (const chunk of audioStream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+
+      const buffer = Buffer.concat(chunks);
+      if (buffer.length > 0) {
+        return buffer;
+      }
+      lastError = new Error('A síntese de voz retornou áudio vazio.');
+    } catch (err) {
+      lastError = err;
+    } finally {
+      try {
+        tts.close();
+      } catch {
+        // Ignore close errors
+      }
     }
   }
+
+  throw new Error(lastError?.message || 'Falha ao gerar voz de IA. Tente novamente.');
 }

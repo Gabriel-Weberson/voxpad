@@ -66,7 +66,7 @@ export async function startVoxPadServer({
   function refreshHotkeys() {
     const lib = loadLibrary();
     if (externalHotkeyProvider) {
-      externalHotkeyProvider.sync(hotkeysEnabled ? lib.pads : []);
+      externalHotkeyProvider.sync(lib.pads, hotkeysEnabled);
     } else if (hotkeyManager) {
       if (hotkeysEnabled && lib.settings.globalHotkeysEnabled) {
         hotkeyManager.start(lib.pads);

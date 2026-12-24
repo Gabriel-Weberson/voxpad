@@ -33,10 +33,13 @@ const state = {
   hotkeysEnabled: true,
   hotkeyCount: 0,
   micEnabled: false,
+  micSelfMonitor: false,
   monitorEnabled: true,
   virtualOutLabel: '',
   prefs: loadPrefs()
 };
+
+let ttsAbortController = null;
 
 const el = {
   // Nav & Top status
@@ -88,8 +91,11 @@ const el = {
   cardVirtualRoute: document.getElementById('cardVirtualRoute'),
   cardMonitorRoute: document.getElementById('cardMonitorRoute'),
   btnMicSwitchCard: document.getElementById('btnMicSwitchCard'),
+  btnMicSelfMonitor: document.getElementById('btnMicSelfMonitor'),
   btnMonitorSwitchCard: document.getElementById('btnMonitorSwitchCard'),
   virtualStatusBadge: document.getElementById('virtualStatusBadge'),
+  virtualCableWarning: document.getElementById('virtualCableWarning'),
+  virtualCableWarningText: document.getElementById('virtualCableWarningText'),
   selectMicInput: document.getElementById('selectMicInput'),
   rangeMicGain: document.getElementById('rangeMicGain'),
   valMicGain: document.getElementById('valMicGain'),
@@ -187,10 +193,12 @@ function switchView(viewName) {
 function syncAudioEngineUI() {
   if (engine.isRunning()) {
     el.btnAudioEngine.className = 'toggle-pill pill-on';
-    el.audioEngineLabel.textContent = 'Áudio Ativo 48kHz';
+    el.audioEngineLabel.textContent = 'Áudio: ATIVO (48kHz)';
+    el.btnAudioEngine.title = 'Clique para pausar/silenciar o motor de áudio';
   } else {
     el.btnAudioEngine.className = 'toggle-pill pill-warn';
-    el.audioEngineLabel.textContent = 'Clique p/ Ativar Áudio';
+    el.audioEngineLabel.textContent = engine.initialized ? 'Áudio: PAUSADO' : 'Clique p/ Ativar Áudio';
+    el.btnAudioEngine.title = 'Clique para ativar/retomar o motor de áudio';
   }
 }
 
@@ -220,7 +228,11 @@ function syncMicUI() {
   el.btnMicSwitchCard.className = `switch-btn ${state.micEnabled ? 'on' : 'off'}`;
   el.btnMicSwitchCard.setAttribute('aria-pressed', String(state.micEnabled));
   el.btnMicSwitchCard.querySelector('.switch-text').textContent = state.micEnabled ? 'ON' : 'OFF';
-  el.cardMicRoute.classList.toggle('card-active', state.micEnabled);
+  el.cardMicRoute.classList.toggle('card-active', state.micEnabled || state.micSelfMonitor);
+
+  el.btnMicSelfMonitor.className = `switch-btn ${state.micSelfMonitor ? 'on' : 'off'}`;
+  el.btnMicSelfMonitor.setAttribute('aria-pressed', String(state.micSelfMonitor));
+  el.btnMicSelfMonitor.querySelector('.switch-text').textContent = state.micSelfMonitor ? 'ON' : 'OFF';
 }
 
 function syncMonitorUI() {
@@ -234,25 +246,41 @@ function syncMonitorUI() {
 }
 
 function syncVirtualCableUI() {
-  const hasCable = Boolean(el.selectVirtualOut.value);
+  const rawVal = el.selectVirtualOut.value;
   const selectedText = el.selectVirtualOut.options[el.selectVirtualOut.selectedIndex]?.textContent || '';
   const cleanLabel = selectedText.replace(/^★\s*/, '').slice(0, 26);
+  const isRealVirtualCable = Boolean(rawVal) && isVirtualCableLabel(selectedText);
 
-  el.navAudioDot.className = `nav-dot ${hasCable ? 'dot-ok' : 'dot-warn'}`;
+  el.navAudioDot.className = `nav-dot ${isRealVirtualCable ? 'dot-ok' : 'dot-warn'}`;
 
-  if (hasCable) {
+  if (isRealVirtualCable) {
     el.virtualStatusBadge.className = 'state-badge state-ok';
-    el.virtualStatusBadge.textContent = 'CONECTADO';
+    el.virtualStatusBadge.textContent = 'CABO VIRTUAL OK';
     el.cardVirtualRoute.classList.add('card-active');
     el.cardVirtualRoute.classList.remove('card-warn');
+    el.virtualCableWarning.classList.add('hidden');
 
     el.btnDockVirtualStatus.className = 'dock-status ok';
     el.dockVirtualLabel.textContent = `Cabo: ${cleanLabel}`;
-  } else {
+  } else if (rawVal) {
     el.virtualStatusBadge.className = 'state-badge state-warn';
-    el.virtualStatusBadge.textContent = 'SOMENTE FONE';
+    el.virtualStatusBadge.textContent = 'NÃO É CABO VIRTUAL';
     el.cardVirtualRoute.classList.remove('card-active');
     el.cardVirtualRoute.classList.add('card-warn');
+    el.virtualCableWarningText.innerHTML =
+      'Você selecionou um fone/caixa comum. Para o som sair no <strong>Valorant</strong> e <strong>Discord</strong>, instale o <strong>VB-Cable</strong>, reinicie o PC e escolha <code>CABLE Input</code>.';
+    el.virtualCableWarning.classList.remove('hidden');
+
+    el.btnDockVirtualStatus.className = 'dock-status warn';
+    el.dockVirtualLabel.textContent = 'Selecione CABLE Input';
+  } else {
+    el.virtualStatusBadge.className = 'state-badge state-warn';
+    el.virtualStatusBadge.textContent = 'SEM CABO VIRTUAL';
+    el.cardVirtualRoute.classList.remove('card-active');
+    el.cardVirtualRoute.classList.add('card-warn');
+    el.virtualCableWarningText.innerHTML =
+      'Para o som sair no <strong>Valorant</strong> e no <strong>Discord</strong>, instale o <strong>VB-Cable</strong> gratuito, reinicie o PC e selecione <code>CABLE Input</code> acima.';
+    el.virtualCableWarning.classList.remove('hidden');
 
     el.btnDockVirtualStatus.className = 'dock-status warn';
     el.dockVirtualLabel.textContent = 'Sem Cabo Virtual (Configurar)';
@@ -416,6 +444,20 @@ async function toggleMicPassthrough(nextState = !state.micEnabled) {
     state.micEnabled = false;
     syncMicUI();
     showToast(`Erro ao acessar microfone: ${err.message}`);
+  }
+}
+
+async function toggleMicSelfMonitor(nextState = !state.micSelfMonitor) {
+  try {
+    await ensureAudioReady({ silent: true });
+    await engine.setMicMonitor(nextState, el.selectMicInput.value);
+    state.micSelfMonitor = nextState;
+    syncMicUI();
+    showToast(nextState ? 'Retorno da sua própria voz LIGADO no fone!' : 'Retorno da sua própria voz DESLIGADO.');
+  } catch (err) {
+    state.micSelfMonitor = false;
+    syncMicUI();
+    showToast(`Erro ao ouvir microfone: ${err.message}`);
   }
 }
 
@@ -635,6 +677,10 @@ async function speakTtsNow() {
     return;
   }
 
+  ttsAbortController?.abort();
+  ttsAbortController = new AbortController();
+  const { signal } = ttsAbortController;
+
   el.btnTtsSpeak.disabled = true;
   el.btnTtsSpeak.textContent = 'Gerando voz...';
   try {
@@ -642,6 +688,7 @@ async function speakTtsNow() {
     const res = await fetch('/api/tts/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
         text,
         voice: el.selectTtsVoice.value,
@@ -656,8 +703,9 @@ async function speakTtsNow() {
     }
 
     const audioArr = await res.arrayBuffer();
+    if (signal.aborted) return;
     el.btnTtsSpeak.textContent = '🔊 Falando...';
-    await engine.playArrayBuffer(audioArr, {
+    const voice = await engine.playArrayBuffer(audioArr, {
       volume: 1.05,
       spatialMode: el.selectTtsSpatial.value,
       padId: '__tts-live__',
@@ -666,8 +714,12 @@ async function speakTtsNow() {
         el.btnTtsSpeak.textContent = '▶ Falar Agora';
       }
     });
+    if (!voice) {
+      el.btnTtsSpeak.disabled = false;
+      el.btnTtsSpeak.textContent = '▶ Falar Agora';
+    }
   } catch (err) {
-    showToast(err.message);
+    if (err.name !== 'AbortError') showToast(err.message);
     el.btnTtsSpeak.disabled = false;
     el.btnTtsSpeak.textContent = '▶ Falar Agora';
   }
@@ -741,8 +793,7 @@ function connectEventStream() {
   es.addEventListener('hotkey', (ev) => {
     const data = JSON.parse(ev.data || '{}');
     if (data.type === 'stop-all') {
-      engine.stopAll();
-      showToast('Todos os sons parados (Atalho Global)');
+      stopEverything({ showFeedback: true });
       return;
     }
     if (data.type === 'pad' && data.padId) {
@@ -756,7 +807,7 @@ function connectEventStream() {
 window.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
   if (e.code === 'Escape') {
-    engine.stopAll();
+    stopEverything({ showFeedback: true });
     return;
   }
 
@@ -769,7 +820,7 @@ window.addEventListener('keydown', (e) => {
 
   if (combo === 'Ctrl+Alt+Numpad0') {
     e.preventDefault();
-    engine.stopAll();
+    stopEverything({ showFeedback: true });
     return;
   }
 
@@ -785,7 +836,11 @@ el.navTabDeck.addEventListener('click', () => switchView('deck'));
 el.navTabAudio.addEventListener('click', () => switchView('audio'));
 el.btnDockVirtualStatus.addEventListener('click', () => switchView('audio'));
 
-el.btnAudioEngine.addEventListener('click', () => ensureAudioReady());
+el.btnAudioEngine.addEventListener('click', async () => {
+  const running = await engine.toggleAudioEngine();
+  syncAudioEngineUI();
+  showToast(running ? 'Motor de áudio 48kHz ATIVADO!' : 'Motor de áudio PAUSADO.');
+});
 
 el.btnHotkeysToggle.addEventListener('click', async () => {
   const next = !state.hotkeysEnabled;
@@ -805,14 +860,21 @@ el.btnOverlapToggle.addEventListener('click', () => {
   showToast(state.allowOverlap ? 'Sobrepor sons ATIVADO (vários sons juntos).' : 'Modo 1 som por vez ATIVADO (clicar novamente para o som).');
 });
 
-el.btnStopAll.addEventListener('click', () => {
-  engine.stopAll();
+function stopEverything({ showFeedback = true } = {}) {
+  ttsAbortController?.abort();
+  const hadActive = engine.stopAll();
   el.btnTtsSpeak.disabled = false;
   el.btnTtsSpeak.textContent = '▶ Falar Agora';
-});
+  if (showFeedback) {
+    showToast(hadActive ? '■ Todos os sons foram parados!' : 'Nenhum som tocando no momento.');
+  }
+}
+
+el.btnStopAll.addEventListener('click', () => stopEverything({ showFeedback: true }));
 
 el.btnDockMic.addEventListener('click', () => toggleMicPassthrough());
 el.btnMicSwitchCard.addEventListener('click', () => toggleMicPassthrough());
+el.btnMicSelfMonitor.addEventListener('click', () => toggleMicSelfMonitor());
 
 el.btnDockMonitor.addEventListener('click', () => toggleMonitor());
 el.btnMonitorSwitchCard.addEventListener('click', () => toggleMonitor());

@@ -224,7 +224,17 @@
               <input type="range" id="rangeMicGain" min="0" max="2" step="0.05" value="1" />
               <strong id="valMicGain">100%</strong>
             </div>
-            <p class="card-tip">Quando <strong>ON</strong>, sua voz passa direto para o cabo virtual sem eco no seu fone.</p>
+
+            <div class="sub-toggle-row">
+              <div>
+                <strong>Ouvir minha própria voz no fone</strong>
+                <p>Ligue para testar seu microfone (desligue ao jogar para não dar eco)</p>
+              </div>
+              <button id="btnMicSelfMonitor" class="switch-btn off" aria-pressed="false">
+                <span class="switch-thumb"></span>
+                <span class="switch-text">OFF</span>
+              </button>
+            </div>
           </div>
 
           <div class="chain-arrow" aria-hidden="true">➔</div>
@@ -249,6 +259,15 @@
               <span>Vol. na Call</span>
               <input type="range" id="rangeVirtualVol" min="0" max="1.8" step="0.05" value="0.95" />
               <strong id="valVirtualVol">95%</strong>
+            </div>
+
+            <div id="virtualCableWarning" class="cable-warning hidden">
+              <p id="virtualCableWarningText">
+                Para o som sair no <strong>Valorant</strong> e no <strong>Discord</strong>, instale o <strong>VB-Cable</strong> gratuito, reinicie o PC e selecione <code>CABLE Input</code> acima.
+              </p>
+              <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener noreferrer" class="btn btn-accent btn-sm btn-full">
+                ⬇ Baixar VB-Cable Grátis (vb-audio.com)
+              </a>
             </div>
 
             <button id="btnTestVirtualCall" class="btn btn-secondary btn-sm btn-full">

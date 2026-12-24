@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, session, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, Menu, nativeImage, session, shell, Tray } from 'electron';
 import { startVoxPadServer } from '../server/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,13 +48,13 @@ class ElectronHotkeyBridge {
     this.onTrigger = null;
   }
 
-  sync(pads) {
+  sync(pads, enabled = true) {
     if (!app.isReady()) return;
     globalShortcut.unregisterAll();
     this.count = 0;
     this.lastError = null;
 
-    if (!pads) {
+    if (!enabled || !Array.isArray(pads)) {
       this.active = false;
       return;
     }
@@ -156,6 +156,12 @@ function createWindow(url) {
   });
 
   mainWindow.setMenuBarVisibility(false);
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
   mainWindow.loadURL(url);
 
   // Minimize to System Tray on close so global hotkeys keep working during Valorant matches

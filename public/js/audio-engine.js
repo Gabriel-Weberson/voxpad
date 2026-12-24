@@ -20,13 +20,18 @@ export class VoxAudioEngine {
     this.virtualMicDest = null;
     this.monitorDest = null;
 
-    // Mic passthrough
+    // Mic passthrough & optional self-monitor
     this.micStream = null;
     this.micSource = null;
     this.micGain = null;
     this.micAnalyser = null;
     this.micPassthroughEnabled = false;
+    this.micMonitorEnabled = false;
     this.micDeviceId = '';
+
+    // Reverb master gate (for instant 0ms flush on Stop All)
+    this.reverbOutGain = null;
+    this.playGeneration = 0;
 
     // Monitor mute state
     this.monitorMuted = false;
@@ -139,8 +144,11 @@ export class VoxAudioEngine {
     // Procedural stereo room impulse response for 8D & wooden-door ambience
     this.reverbConvolver = this.ctx.createConvolver();
     this.reverbConvolver.buffer = this._createRoomImpulse(1.25, 3.0);
-    this.reverbConvolver.connect(this.soundToVirtualGain);
-    this.reverbConvolver.connect(this.soundToMonitorGain);
+    this.reverbOutGain = this.ctx.createGain();
+    this.reverbOutGain.gain.value = 1.0;
+    this.reverbConvolver.connect(this.reverbOutGain);
+    this.reverbOutGain.connect(this.soundToVirtualGain);
+    this.reverbOutGain.connect(this.soundToMonitorGain);
 
     // Mic gain & analyzer
     this.micGain = this.ctx.createGain();
@@ -157,6 +165,22 @@ export class VoxAudioEngine {
 
   isRunning() {
     return Boolean(this.initialized && this.ctx && this.ctx.state === 'running');
+  }
+
+  async toggleAudioEngine() {
+    if (!this.initialized || !this.ctx) {
+      return await this.init();
+    }
+    if (this.ctx.state === 'running') {
+      this.stopAll();
+      await this.ctx.suspend();
+      return false;
+    } else {
+      await this.ctx.resume();
+      this.virtualMicAudioEl?.play().catch(() => {});
+      this.monitorAudioEl?.play().catch(() => {});
+      return true;
+    }
   }
 
   _createSinkAudioElement(stream) {
@@ -272,13 +296,16 @@ export class VoxAudioEngine {
       try {
         this.micGain.disconnect(this.virtualMicBus);
       } catch {}
+      try {
+        this.micGain.disconnect(this.monitorBus);
+      } catch {}
     }
     if (this.micStream) {
       this.micStream.getTracks().forEach((t) => t.stop());
       this.micStream = null;
     }
 
-    if (!this.micPassthroughEnabled) return;
+    if (!this.micPassthroughEnabled && !this.micMonitorEnabled) return;
 
     const constraints = {
       audio: {
@@ -293,7 +320,17 @@ export class VoxAudioEngine {
     this.micStream = await navigator.mediaDevices.getUserMedia(constraints);
     this.micSource = this.ctx.createMediaStreamSource(this.micStream);
     this.micSource.connect(this.micGain);
-    this.micGain.connect(this.virtualMicBus);
+    if (this.micPassthroughEnabled) {
+      this.micGain.connect(this.virtualMicBus);
+    }
+    if (this.micMonitorEnabled) {
+      this.micGain.connect(this.monitorBus);
+    }
+  }
+
+  async setMicMonitor(enabled, deviceId = this.micDeviceId) {
+    this.micMonitorEnabled = Boolean(enabled);
+    await this.setMicPassthrough(this.micPassthroughEnabled, deviceId);
   }
 
   setMonitorMuted(muted) {
@@ -347,6 +384,7 @@ export class VoxAudioEngine {
   }
 
   async playUrl(url, options = {}) {
+    const gen = this.playGeneration;
     await this.init();
     let audioBuffer = this.bufferCache.get(url);
     if (!audioBuffer) {
@@ -356,12 +394,15 @@ export class VoxAudioEngine {
       audioBuffer = await this.ctx.decodeAudioData(arr);
       this.bufferCache.set(url, audioBuffer);
     }
+    if (gen !== this.playGeneration) return null;
     return this.playAudioBuffer(audioBuffer, options);
   }
 
   async playArrayBuffer(arrayBuffer, options = {}) {
+    const gen = this.playGeneration;
     await this.init();
     const audioBuffer = await this.ctx.decodeAudioData(arrayBuffer.slice(0));
+    if (gen !== this.playGeneration) return null;
     return this.playAudioBuffer(audioBuffer, options);
   }
 
@@ -424,6 +465,7 @@ export class VoxAudioEngine {
     const wetGain = this.ctx.createGain();
     const voice = {
       source,
+      gainNode,
       padId,
       mode: spatialMode,
       durationSec: audioBuffer.duration || 1,
@@ -434,6 +476,12 @@ export class VoxAudioEngine {
       wetGain,
       startedAt: performance.now()
     };
+
+    // Ensure reverb gate is open before playback starts
+    if (this.reverbOutGain) {
+      this.reverbOutGain.gain.cancelScheduledValues(now);
+      this.reverbOutGain.gain.setValueAtTime(1.0, now);
+    }
 
     const wetAmount = this._effectiveReverb(voice);
     dryGain.gain.value = 1.0 - wetAmount * 0.28;
@@ -472,14 +520,32 @@ export class VoxAudioEngine {
     return voice;
   }
 
+  _killVoice(voice) {
+    try {
+      if (voice.gainNode && this.ctx) {
+        voice.gainNode.gain.cancelScheduledValues(this.ctx.currentTime);
+        voice.gainNode.gain.setValueAtTime(0, this.ctx.currentTime);
+      }
+      voice.source.onended = null;
+      voice.source.stop(0);
+    } catch {}
+    try {
+      voice.source.disconnect();
+      voice.gainNode?.disconnect();
+      voice.doorLowpass?.disconnect();
+      voice.panner3d?.disconnect();
+      voice.stereoPanner?.disconnect();
+      voice.dryGain?.disconnect();
+      voice.wetGain?.disconnect();
+    } catch {}
+    this.activeVoices.delete(voice);
+  }
+
   stopPad(padId) {
     let stopped = false;
     for (const voice of [...this.activeVoices]) {
       if (voice.padId === padId) {
-        try {
-          voice.source.stop();
-        } catch {}
-        this.activeVoices.delete(voice);
+        this._killVoice(voice);
         stopped = true;
       }
     }
@@ -487,12 +553,21 @@ export class VoxAudioEngine {
   }
 
   stopAll() {
+    this.playGeneration++;
+    const hadActive = this.activeVoices.size > 0;
     for (const voice of [...this.activeVoices]) {
-      try {
-        voice.source.stop();
-      } catch {}
+      this._killVoice(voice);
     }
     this.activeVoices.clear();
+
+    // Flush reverb tail instantly so Stop All produces immediate 0ms silence
+    if (this.reverbOutGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.reverbOutGain.gain.cancelScheduledValues(now);
+      this.reverbOutGain.gain.setValueAtTime(0, now);
+      this.reverbOutGain.gain.setValueAtTime(1.0, now + 0.08);
+    }
+    return hadActive;
   }
 
   getActivePadProgress() {
@@ -595,7 +670,7 @@ export class VoxAudioEngine {
   getLevels() {
     if (!this.initialized) return { mic: 0, left: 0, right: 0 };
     return {
-      mic: this.micPassthroughEnabled ? this._readRms(this.micAnalyser) : 0,
+      mic: (this.micPassthroughEnabled || this.micMonitorEnabled) ? this._readRms(this.micAnalyser) : 0,
       left: this._readRms(this.leftAnalyser),
       right: this._readRms(this.rightAnalyser)
     };
