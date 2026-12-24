@@ -4,9 +4,22 @@ import { fileURLToPath } from 'node:url';
 import { STARTER_PRESETS, ensurePresetSounds } from './presets.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DATA_DIR = path.resolve(__dirname, '../../data');
-export const SOUNDS_DIR = path.join(DATA_DIR, 'sounds');
-const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+const DEFAULT_DATA_DIR = path.resolve(__dirname, '../../data');
+
+let currentDataDir = DEFAULT_DATA_DIR;
+
+export function configureDataDir(dirPath) {
+  currentDataDir = dirPath ? path.resolve(dirPath) : DEFAULT_DATA_DIR;
+}
+
+export function getDataPaths() {
+  return {
+    dataDir: currentDataDir,
+    soundsDir: path.join(currentDataDir, 'sounds'),
+    presetsDir: path.join(currentDataDir, 'presets'),
+    libraryFile: path.join(currentDataDir, 'library.json')
+  };
+}
 
 const DEFAULT_SETTINGS = {
   globalHotkeysEnabled: true,
@@ -17,7 +30,7 @@ const DEFAULT_SETTINGS = {
 
 function createInitialLibrary() {
   return {
-    version: 1,
+    version: 2,
     settings: { ...DEFAULT_SETTINGS },
     pads: STARTER_PRESETS.map(({ generator, ...meta }) => ({
       ...meta,
@@ -28,21 +41,23 @@ function createInitialLibrary() {
 }
 
 export function initStore() {
-  fs.mkdirSync(SOUNDS_DIR, { recursive: true });
-  ensurePresetSounds();
+  const { soundsDir, presetsDir, libraryFile } = getDataPaths();
+  fs.mkdirSync(soundsDir, { recursive: true });
+  ensurePresetSounds(presetsDir);
 
-  if (!fs.existsSync(LIBRARY_FILE)) {
+  if (!fs.existsSync(libraryFile)) {
     saveLibrary(createInitialLibrary());
   }
 }
 
 export function loadLibrary() {
   initStore();
+  const { libraryFile } = getDataPaths();
   try {
-    const raw = fs.readFileSync(LIBRARY_FILE, 'utf-8');
+    const raw = fs.readFileSync(libraryFile, 'utf-8');
     const parsed = JSON.parse(raw);
     return {
-      version: parsed.version || 1,
+      version: parsed.version || 2,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
       pads: Array.isArray(parsed.pads) ? parsed.pads : []
     };
@@ -54,10 +69,11 @@ export function loadLibrary() {
 }
 
 export function saveLibrary(library) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tempFile = `${LIBRARY_FILE}.tmp`;
+  const { dataDir, libraryFile } = getDataPaths();
+  fs.mkdirSync(dataDir, { recursive: true });
+  const tempFile = `${libraryFile}.tmp`;
   fs.writeFileSync(tempFile, JSON.stringify(library, null, 2), 'utf-8');
-  fs.renameSync(tempFile, LIBRARY_FILE);
+  fs.renameSync(tempFile, libraryFile);
 }
 
 export function addPad(pad) {
@@ -92,11 +108,11 @@ export function deletePad(id) {
   const [removed] = lib.pads.splice(idx, 1);
   saveLibrary(lib);
 
-  // Only delete uploaded/TTS files inside data/sounds; keep starter presets intact
+  const { soundsDir } = getDataPaths();
   if (!removed.isPreset && removed.filename) {
     const safeBase = path.basename(removed.filename);
-    const fullPath = path.join(SOUNDS_DIR, safeBase);
-    if (fullPath.startsWith(SOUNDS_DIR) && fs.existsSync(fullPath)) {
+    const fullPath = path.join(soundsDir, safeBase);
+    if (fullPath.startsWith(soundsDir) && fs.existsSync(fullPath)) {
       try {
         fs.unlinkSync(fullPath);
       } catch {
@@ -109,7 +125,8 @@ export function deletePad(id) {
 }
 
 export function resetPresets() {
-  ensurePresetSounds();
+  const { presetsDir } = getDataPaths();
+  ensurePresetSounds(presetsDir);
   const lib = loadLibrary();
   const existingIds = new Set(lib.pads.map((p) => p.id));
   for (const preset of STARTER_PRESETS) {

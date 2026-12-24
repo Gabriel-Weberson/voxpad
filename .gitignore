@@ -1,5 +1,6 @@
-# Dependencies
+# Dependencies & Electron builds
 node_modules/
+dist/
 
 # User runtime data (uploaded sounds, generated TTS clips, local preferences)
 data/sounds/*

@@ -1,17 +1,5 @@
 /**
- * VoxPad 8D — Real-Time Web Audio Dual-Bus DSP & Spatialization Engine
- *
- * Signal Graph:
- *   [Soundpad / TTS Buffer]
- *      ──► Pad Gain
- *      ──► Optional Door Occlusion Filter (LowPass + Wood Resonance)
- *      ──► HRTF 3D PannerNode + Hard StereoPannerNode
- *      ──► Dry + Procedural Room Reverb (ConvolverNode)
- *      ├──► Virtual Mic Bus (Gain + Limiter) ──► MediaStreamDest ──► <audio setSinkId(VB-Cable / VoiceMeeter)>
- *      └──► Monitor Bus (Gain)               ──► MediaStreamDest ──► <audio setSinkId(Headphones)>
- *
- *   [Physical Mic / W-Okada RVC Input]
- *      ──► Mic Gain ──► Virtual Mic Bus ONLY (zero self-echo in headphones)
+ * VoxPad 2.0 — Real-Time Web Audio Dual-Bus DSP & 8D Spatialization Engine
  */
 
 export class VoxAudioEngine {
@@ -40,6 +28,12 @@ export class VoxAudioEngine {
     this.micPassthroughEnabled = false;
     this.micDeviceId = '';
 
+    // Monitor mute state
+    this.monitorMuted = false;
+    this.monitorVolume = 0.85;
+    this.virtualVolume = 0.95;
+    this.micGainValue = 1.0;
+
     // Stereo L/R metering on Virtual Mic bus
     this.leftAnalyser = null;
     this.rightAnalyser = null;
@@ -51,16 +45,15 @@ export class VoxAudioEngine {
     // Spatial engine live state
     this.spatialOverride = false;
     this.globalSpatialMode = 'normal';
-    this.orbitSpeedHz = 0.35;
-    this.reverbWet = 0.22;
-    this.manualPos = { x: 0, z: -1 }; // Normalized radar coords [-1..1]
+    this.orbitSpeedHz = 0.4;
+    this.reverbWet = 0.24;
+    this.manualPos = { x: 0, z: -1 };
     this.currentVisualPos = { x: 0, z: -1 };
 
     // Selected output device IDs
     this.virtualMicSinkId = '';
     this.monitorSinkId = '';
 
-    // Animation loop for continuous 8D modulation
     this._rafId = null;
     this._startTime = performance.now();
   }
@@ -70,13 +63,20 @@ export class VoxAudioEngine {
       if (this.ctx.state === 'suspended') {
         await this.ctx.resume();
       }
-      return;
+      return true;
     }
 
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AudioCtx({ latencyHint: 'interactive', sampleRate: 48000 });
 
-    // Configure HRTF listener at origin facing -Z
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // Browser requires user gesture; will resume on first click
+      }
+    }
+
     const listener = this.ctx.listener;
     if (listener.positionX) {
       listener.positionX.value = 0;
@@ -90,11 +90,9 @@ export class VoxAudioEngine {
       listener.upZ.value = 0;
     }
 
-    // Master buses
     this.virtualMicBus = this.ctx.createGain();
     this.virtualMicBus.gain.value = 1.0;
 
-    // Soft safety limiter on Virtual Mic bus so Discord/Valorant audio stays clean & punchy
     const limiter = this.ctx.createDynamicsCompressor();
     limiter.threshold.value = -3;
     limiter.knee.value = 12;
@@ -103,13 +101,13 @@ export class VoxAudioEngine {
     limiter.release.value = 0.12;
 
     this.monitorBus = this.ctx.createGain();
-    this.monitorBus.gain.value = 0.85;
+    this.monitorBus.gain.value = 1.0;
 
     this.soundToVirtualGain = this.ctx.createGain();
-    this.soundToVirtualGain.gain.value = 0.95;
+    this.soundToVirtualGain.gain.value = this.virtualVolume;
 
     this.soundToMonitorGain = this.ctx.createGain();
-    this.soundToMonitorGain.gain.value = 0.85;
+    this.soundToMonitorGain.gain.value = this.monitorMuted ? 0 : this.monitorVolume;
 
     this.soundToVirtualGain.connect(this.virtualMicBus);
     this.soundToMonitorGain.connect(this.monitorBus);
@@ -138,15 +136,15 @@ export class VoxAudioEngine {
     this.virtualMicAudioEl = this._createSinkAudioElement(this.virtualMicDest.stream);
     this.monitorAudioEl = this._createSinkAudioElement(this.monitorDest.stream);
 
-    // Procedural stereo room impulse response for realistic 8D & wooden-door ambience
+    // Procedural stereo room impulse response for 8D & wooden-door ambience
     this.reverbConvolver = this.ctx.createConvolver();
-    this.reverbConvolver.buffer = this._createRoomImpulse(1.15, 3.2);
+    this.reverbConvolver.buffer = this._createRoomImpulse(1.25, 3.0);
     this.reverbConvolver.connect(this.soundToVirtualGain);
     this.reverbConvolver.connect(this.soundToMonitorGain);
 
     // Mic gain & analyzer
     this.micGain = this.ctx.createGain();
-    this.micGain.gain.value = 1.0;
+    this.micGain.gain.value = this.micGainValue;
     this.micAnalyser = this.ctx.createAnalyser();
     this.micAnalyser.fftSize = 256;
     this.micGain.connect(this.micAnalyser);
@@ -154,6 +152,11 @@ export class VoxAudioEngine {
     this.initialized = true;
     await this.applyOutputSinks();
     this._startSpatialLoop();
+    return this.ctx.state === 'running';
+  }
+
+  isRunning() {
+    return Boolean(this.initialized && this.ctx && this.ctx.state === 'running');
   }
 
   _createSinkAudioElement(stream) {
@@ -167,7 +170,7 @@ export class VoxAudioEngine {
     return el;
   }
 
-  _createRoomImpulse(durationSec = 1.1, decay = 3.0) {
+  _createRoomImpulse(durationSec = 1.2, decay = 3.0) {
     const rate = this.ctx.sampleRate;
     const len = Math.floor(rate * durationSec);
     const impulse = this.ctx.createBuffer(2, len, rate);
@@ -178,8 +181,8 @@ export class VoxAudioEngine {
         const t = i / len;
         const env = Math.pow(1 - t, decay);
         const white = (Math.random() * 2 - 1) * env;
-        lp += 0.35 * (white - lp); // Warm bedroom acoustic absorption
-        data[i] = lp * 0.65;
+        lp += 0.34 * (white - lp);
+        data[i] = lp * 0.72;
       }
     }
     return impulse;
@@ -190,7 +193,6 @@ export class VoxAudioEngine {
   }
 
   async listDevices() {
-    // Request brief mic permission if labels are hidden so Windows device names appear
     try {
       const current = await navigator.mediaDevices.enumerateDevices();
       const hasLabels = current.some((d) => d.label && d.label.length > 0);
@@ -199,7 +201,7 @@ export class VoxAudioEngine {
         tempStream.getTracks().forEach((t) => t.stop());
       }
     } catch {
-      // User denied mic permission — still enumerate whatever is visible
+      // Ignore permission rejection
     }
 
     const devices = await navigator.mediaDevices.enumerateDevices();
@@ -222,7 +224,6 @@ export class VoxAudioEngine {
   async applyOutputSinks() {
     if (!this.initialized) return;
 
-    // Prevent double playback when no virtual cable is chosen or both sinks point to the same device
     const hasVirtual = Boolean(this.virtualMicSinkId);
     const sameDevice = hasVirtual && this.virtualMicSinkId === this.monitorSinkId;
 
@@ -239,7 +240,7 @@ export class VoxAudioEngine {
           await this.virtualMicAudioEl.setSinkId(this.virtualMicSinkId);
         }
       } catch (err) {
-        console.warn('Falha ao definir saída do microfone virtual:', err);
+        console.warn('Falha ao definir saída virtual:', err);
       }
 
       try {
@@ -247,7 +248,7 @@ export class VoxAudioEngine {
           await this.monitorAudioEl.setSinkId(this.monitorSinkId || '');
         }
       } catch (err) {
-        console.warn('Falha ao definir saída do monitor local:', err);
+        console.warn('Falha ao definir saída do monitor:', err);
       }
     }
 
@@ -261,7 +262,6 @@ export class VoxAudioEngine {
 
     if (!this.initialized) return;
 
-    // Clean up existing mic stream
     if (this.micSource) {
       try {
         this.micSource.disconnect();
@@ -296,36 +296,54 @@ export class VoxAudioEngine {
     this.micGain.connect(this.virtualMicBus);
   }
 
+  setMonitorMuted(muted) {
+    this.monitorMuted = Boolean(muted);
+    if (this.initialized && this.soundToMonitorGain) {
+      const target = this.monitorMuted ? 0 : this.monitorVolume;
+      this.soundToMonitorGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.02);
+    }
+  }
+
   setVolumes({ virtualSound, monitorSound, micGain }) {
+    if (virtualSound !== undefined) this.virtualVolume = virtualSound;
+    if (monitorSound !== undefined) this.monitorVolume = monitorSound;
+    if (micGain !== undefined) this.micGainValue = micGain;
+
     if (!this.initialized) return;
-    if (virtualSound !== undefined) this.soundToVirtualGain.gain.setTargetAtTime(virtualSound, this.ctx.currentTime, 0.02);
-    if (monitorSound !== undefined) this.soundToMonitorGain.gain.setTargetAtTime(monitorSound, this.ctx.currentTime, 0.02);
-    if (micGain !== undefined) this.micGain.gain.setTargetAtTime(micGain, this.ctx.currentTime, 0.02);
+    const now = this.ctx.currentTime;
+    if (virtualSound !== undefined) this.soundToVirtualGain.gain.setTargetAtTime(this.virtualVolume, now, 0.02);
+    if (monitorSound !== undefined) {
+      this.soundToMonitorGain.gain.setTargetAtTime(this.monitorMuted ? 0 : this.monitorVolume, now, 0.02);
+    }
+    if (micGain !== undefined) this.micGain.gain.setTargetAtTime(this.micGainValue, now, 0.02);
   }
 
   setSpatialConfig({ mode, override, orbitSpeedHz, reverbWet, manualPos }) {
     if (mode !== undefined) this.globalSpatialMode = mode;
     if (override !== undefined) this.spatialOverride = override;
     if (orbitSpeedHz !== undefined) this.orbitSpeedHz = orbitSpeedHz;
-    if (reverbWet !== undefined) {
-      this.reverbWet = reverbWet;
+    if (reverbWet !== undefined) this.reverbWet = reverbWet;
+    if (manualPos) this.manualPos = { x: manualPos.x, z: manualPos.z };
+
+    if (this.ctx) {
+      const nowMs = performance.now();
       for (const v of this.activeVoices) {
-        if (v.wetGain && this.ctx) {
-          v.wetGain.gain.setTargetAtTime(this._effectiveReverb(v), this.ctx.currentTime, 0.03);
+        if (v.wetGain) {
+          const wet = this._effectiveReverb(v);
+          v.wetGain.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.03);
+          v.dryGain.gain.setTargetAtTime(1.0 - wet * 0.28, this.ctx.currentTime, 0.03);
         }
+        this._applySpatialPosition(v, nowMs);
       }
-    }
-    if (manualPos) {
-      this.manualPos = { x: manualPos.x, z: manualPos.z };
     }
   }
 
   _effectiveReverb(voice) {
     const mode = this.spatialOverride ? this.globalSpatialMode : voice.mode;
-    if (mode === 'orbit' || mode === 'manual') return Math.max(0.14, this.reverbWet);
-    if (mode === 'door') return Math.max(0.28, this.reverbWet);
-    if (mode === 'pingpong') return this.reverbWet * 0.7;
-    return this.reverbWet * 0.25;
+    if (mode === 'orbit' || mode === 'manual') return Math.max(0.22, this.reverbWet);
+    if (mode === 'door') return Math.max(0.32, this.reverbWet);
+    if (mode === 'pingpong') return Math.max(0.14, this.reverbWet * 0.75);
+    return this.reverbWet * 0.2;
   }
 
   async playUrl(url, options = {}) {
@@ -347,6 +365,35 @@ export class VoxAudioEngine {
     return this.playAudioBuffer(audioBuffer, options);
   }
 
+  /**
+   * Plays a crisp rhythmic spatial test pulse so the user can immediately verify 8D modes.
+   */
+  async playSpatialTestTone() {
+    await this.init();
+    const duration = 3.6;
+    const rate = this.ctx.sampleRate;
+    const len = Math.floor(rate * duration);
+    const buf = this.ctx.createBuffer(1, len, rate);
+    const ch = buf.getChannelData(0);
+
+    for (let i = 0; i < len; i++) {
+      const t = i / rate;
+      const pulse = Math.pow(0.5 + 0.5 * Math.sin(2 * Math.PI * 2.5 * t), 2);
+      const env = Math.min(1, t / 0.08) * Math.min(1, (duration - t) / 0.2);
+      const tone =
+        Math.sin(2 * Math.PI * 330 * t) * 0.45 +
+        Math.sin(2 * Math.PI * 495 * t) * 0.28 +
+        Math.sin(2 * Math.PI * 660 * t) * 0.14;
+      ch[i] = tone * (0.35 + 0.65 * pulse) * env * 0.62;
+    }
+
+    return this.playAudioBuffer(buf, {
+      volume: 0.9,
+      spatialMode: this.globalSpatialMode === 'normal' ? 'orbit' : this.globalSpatialMode,
+      padId: '__spatial-test__'
+    });
+  }
+
   playAudioBuffer(audioBuffer, { volume = 1.0, spatialMode = 'normal', padId = null, onEnded } = {}) {
     if (!this.initialized) return null;
 
@@ -357,31 +404,29 @@ export class VoxAudioEngine {
     const gainNode = this.ctx.createGain();
     gainNode.gain.value = volume;
 
-    // Optional wooden-door occlusion chain (effective even in Valorant mono!)
     const doorLowpass = this.ctx.createBiquadFilter();
     doorLowpass.type = 'lowpass';
     const effectiveMode = this.spatialOverride ? this.globalSpatialMode : spatialMode;
-    doorLowpass.frequency.value = effectiveMode === 'door' ? 1450 : 20000;
-    doorLowpass.Q.value = effectiveMode === 'door' ? 1.4 : 0.7;
+    doorLowpass.frequency.value = effectiveMode === 'door' ? 1350 : 20000;
+    doorLowpass.Q.value = effectiveMode === 'door' ? 1.6 : 0.7;
 
-    // HRTF 3D spatializer + Hard Stereo Panner
     const panner3d = this.ctx.createPanner();
     panner3d.panningModel = 'HRTF';
     panner3d.distanceModel = 'inverse';
     panner3d.refDistance = 1;
     panner3d.maxDistance = 10;
-    panner3d.rolloffFactor = 1.1;
+    panner3d.rolloffFactor = 1.15;
 
     const stereoPanner = this.ctx.createStereoPanner();
     stereoPanner.pan.value = 0;
 
-    // Dry / Wet room reverb split
     const dryGain = this.ctx.createGain();
     const wetGain = this.ctx.createGain();
     const voice = {
       source,
       padId,
       mode: spatialMode,
+      durationSec: audioBuffer.duration || 1,
       doorLowpass,
       panner3d,
       stereoPanner,
@@ -391,7 +436,7 @@ export class VoxAudioEngine {
     };
 
     const wetAmount = this._effectiveReverb(voice);
-    dryGain.gain.value = 1.0 - wetAmount * 0.3;
+    dryGain.gain.value = 1.0 - wetAmount * 0.28;
     wetGain.gain.value = wetAmount;
 
     source.connect(gainNode);
@@ -427,6 +472,20 @@ export class VoxAudioEngine {
     return voice;
   }
 
+  stopPad(padId) {
+    let stopped = false;
+    for (const voice of [...this.activeVoices]) {
+      if (voice.padId === padId) {
+        try {
+          voice.source.stop();
+        } catch {}
+        this.activeVoices.delete(voice);
+        stopped = true;
+      }
+    }
+    return stopped;
+  }
+
   stopAll() {
     for (const voice of [...this.activeVoices]) {
       try {
@@ -436,13 +495,24 @@ export class VoxAudioEngine {
     this.activeVoices.clear();
   }
 
+  getActivePadProgress() {
+    const now = performance.now();
+    const map = new Map();
+    for (const voice of this.activeVoices) {
+      if (!voice.padId) continue;
+      const pct = Math.min(1, Math.max(0, (now - voice.startedAt) / 1000 / voice.durationSec));
+      map.set(voice.padId, pct);
+    }
+    return map;
+  }
+
   _applySpatialPosition(voice, nowMs) {
     if (!this.ctx) return;
     const mode = this.spatialOverride ? this.globalSpatialMode : voice.mode;
     const elapsedSec = (nowMs - voice.startedAt) / 1000;
     const now = this.ctx.currentTime;
 
-    voice.doorLowpass.frequency.setTargetAtTime(mode === 'door' ? 1450 : 20000, now, 0.03);
+    voice.doorLowpass.frequency.setTargetAtTime(mode === 'door' ? 1350 : 20000, now, 0.03);
 
     let x = 0;
     let z = -1;
@@ -450,30 +520,31 @@ export class VoxAudioEngine {
 
     if (mode === 'orbit') {
       const angle = elapsedSec * Math.PI * 2 * this.orbitSpeedHz;
-      x = Math.sin(angle) * 2.1;
-      z = -Math.cos(angle) * 2.1;
-      stereoPan = Math.sin(angle) * 0.65;
+      x = Math.sin(angle) * 2.3;
+      z = -Math.cos(angle) * 2.3;
+      // Strong stereo swing paired with HRTF depth so 8D movement is unmistakable
+      stereoPan = Math.sin(angle) * 0.92;
     } else if (mode === 'pingpong') {
-      const wave = Math.sin(elapsedSec * Math.PI * 2 * Math.max(0.3, this.orbitSpeedHz * 1.4));
-      x = wave * 2.0;
-      z = -0.5;
-      stereoPan = Math.max(-1, Math.min(1, wave * 1.15));
+      const wave = Math.sin(elapsedSec * Math.PI * 2 * Math.max(0.35, this.orbitSpeedHz * 1.45));
+      x = wave * 2.2;
+      z = -0.3;
+      stereoPan = Math.max(-1, Math.min(1, wave * 1.25));
     } else if (mode === 'left') {
-      x = -2.2;
-      z = -0.15;
+      x = -2.4;
+      z = -0.1;
       stereoPan = -1.0;
     } else if (mode === 'right') {
-      x = 2.2;
-      z = -0.15;
+      x = 2.4;
+      z = -0.1;
       stereoPan = 1.0;
     } else if (mode === 'manual') {
       x = this.manualPos.x * 2.4;
       z = this.manualPos.z * 2.4;
-      stereoPan = Math.max(-1, Math.min(1, this.manualPos.x * 0.9));
+      stereoPan = Math.max(-1, Math.min(1, this.manualPos.x * 0.98));
     } else if (mode === 'door') {
-      x = -0.45;
-      z = 1.9; // Slightly behind listener
-      stereoPan = -0.18;
+      x = -0.5;
+      z = 2.0;
+      stereoPan = -0.22;
     }
 
     if (voice.panner3d.positionX) {
@@ -484,8 +555,8 @@ export class VoxAudioEngine {
     voice.stereoPanner.pan.setTargetAtTime(stereoPan, now, 0.025);
 
     this.currentVisualPos = {
-      x: Math.max(-1, Math.min(1, x / 2.2)),
-      z: Math.max(-1, Math.min(1, z / 2.2))
+      x: Math.max(-1, Math.min(1, x / 2.4)),
+      z: Math.max(-1, Math.min(1, z / 2.4))
     };
   }
 
@@ -497,20 +568,19 @@ export class VoxAudioEngine {
           this._applySpatialPosition(voice, nowMs);
         }
       } else {
-        // Preview orbit motion on radar even when idle
         const t = (nowMs - this._startTime) / 1000;
         if (this.globalSpatialMode === 'orbit') {
           const angle = t * Math.PI * 2 * this.orbitSpeedHz;
           this.currentVisualPos = { x: Math.sin(angle) * 0.85, z: -Math.cos(angle) * 0.85 };
         } else if (this.globalSpatialMode === 'pingpong') {
-          const wave = Math.sin(t * Math.PI * 2 * Math.max(0.3, this.orbitSpeedHz * 1.4));
-          this.currentVisualPos = { x: wave * 0.9, z: -0.2 };
+          const wave = Math.sin(t * Math.PI * 2 * Math.max(0.35, this.orbitSpeedHz * 1.45));
+          this.currentVisualPos = { x: wave * 0.9, z: -0.15 };
         } else if (this.globalSpatialMode === 'left') {
           this.currentVisualPos = { x: -0.92, z: -0.05 };
         } else if (this.globalSpatialMode === 'right') {
           this.currentVisualPos = { x: 0.92, z: -0.05 };
         } else if (this.globalSpatialMode === 'door') {
-          this.currentVisualPos = { x: -0.2, z: 0.85 };
+          this.currentVisualPos = { x: -0.22, z: 0.85 };
         } else if (this.globalSpatialMode === 'manual') {
           this.currentVisualPos = { ...this.manualPos };
         } else {

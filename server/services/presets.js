@@ -3,7 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const PRESETS_DIR = path.resolve(__dirname, '../../data/presets');
+export const DEFAULT_PRESETS_DIR = path.resolve(__dirname, '../../data/presets');
+export const PRESETS_DIR = DEFAULT_PRESETS_DIR;
 
 const SAMPLE_RATE = 48000;
 
@@ -368,10 +369,10 @@ export const STARTER_PRESETS = [
   }
 ];
 
-export function ensurePresetSounds() {
-  fs.mkdirSync(PRESETS_DIR, { recursive: true });
+export function ensurePresetSounds(presetsDir = DEFAULT_PRESETS_DIR) {
+  fs.mkdirSync(presetsDir, { recursive: true });
   for (const preset of STARTER_PRESETS) {
-    const filePath = path.join(PRESETS_DIR, preset.filename);
+    const filePath = path.join(presetsDir, preset.filename);
     if (!fs.existsSync(filePath)) {
       const wavBuffer = preset.generator();
       fs.writeFileSync(filePath, wavBuffer);

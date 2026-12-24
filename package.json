@@ -1,13 +1,45 @@
 {
   "name": "voxpad",
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "author": "Gabriel Weberson <Gabrielweberson@gmail.com>",
   "description": "Soundpad virtual gratuito com motor de áudio espacial 8D (HRTF) e voz IA feminina em PT-BR para Discord e Valorant",
   "type": "module",
-  "main": "server/index.js",
+  "main": "electron/main.js",
   "scripts": {
-    "start": "node server/index.js",
+    "start": "electron .",
+    "start:web": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "generate-presets": "node -e \"import('./server/services/presets.js').then(m => m.ensurePresetSounds())\""
+    "build:icon": "node scripts/generate-icon.js",
+    "build:win": "npm run build:icon && electron-builder --win portable --x64",
+    "build:dir": "npm run build:icon && electron-builder --win dir --x64"
+  },
+  "build": {
+    "appId": "com.gabrielweberson.voxpad",
+    "productName": "VoxPad",
+    "copyright": "Copyright © 2026 Gabriel Weberson",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "public/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json",
+      "!data/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "VoxPad-${version}-Portable.exe"
+    }
   },
   "keywords": [
     "soundpad",
@@ -18,7 +50,7 @@
     "ai-voice",
     "discord",
     "valorant",
-    "virtual-microphone"
+    "electron"
   ],
   "license": "MIT",
   "engines": {
@@ -28,5 +60,9 @@
     "express": "^5.1.0",
     "msedge-tts": "^2.1.1",
     "multer": "^2.0.2"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
   }
 }

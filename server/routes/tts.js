@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import { FEMALE_AI_VOICES, synthesizeSpeech } from '../services/tts-service.js';
-import { SOUNDS_DIR, addPad } from '../services/store.js';
+import { addPad, getDataPaths } from '../services/store.js';
 
 export function createTtsRouter({ onPadsChanged }) {
   const router = Router();
@@ -30,10 +30,11 @@ export function createTtsRouter({ onPadsChanged }) {
       const { text, voice, rate, pitch, name, hotkey, spatialMode, color } = req.body || {};
       const mp3Buffer = await synthesizeSpeech({ text, voice, rate, pitch });
 
+      const { soundsDir } = getDataPaths();
       const id = `tts-${crypto.randomBytes(5).toString('hex')}`;
       const filename = `${id}.mp3`;
-      fs.mkdirSync(SOUNDS_DIR, { recursive: true });
-      fs.writeFileSync(path.join(SOUNDS_DIR, filename), mp3Buffer);
+      fs.mkdirSync(soundsDir, { recursive: true });
+      fs.writeFileSync(path.join(soundsDir, filename), mp3Buffer);
 
       const fallbackTitle = String(text || 'Fala IA').trim().slice(0, 32);
       const pad = addPad({

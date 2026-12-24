@@ -1,16 +1,26 @@
 import { VoxAudioEngine } from './audio-engine.js';
 import { SpatialRadar } from './radar-canvas.js';
 
-const STORAGE_KEY = 'voxpad8d.prefs.v1';
+const STORAGE_KEY = 'voxpad.prefs.v2';
 
 const SPATIAL_LABELS = {
   normal: 'Normal',
-  orbit: '8D 360°',
-  pingpong: 'Esq ↔ Dir',
-  left: 'Só Esq',
-  right: 'Só Dir',
-  door: 'Porta',
-  manual: 'Manual'
+  orbit: '🌀 8D 360°',
+  pingpong: '🎧 Esq ↔ Dir',
+  left: '◀ Só Esq',
+  right: '▶ Só Dir',
+  door: '🚪 Porta',
+  manual: '🎯 Manual'
+};
+
+const SPATIAL_DESCRIPTIONS = {
+  normal: 'Cada botão toca com o efeito próprio. Clique em um modo abaixo para aplicar ao vivo em tudo:',
+  orbit: 'ATIVO EM TUDO: O som está girando 360° ao redor da cabeça em tempo real.',
+  pingpong: 'ATIVO EM TUDO: O som alterna entre o ouvido esquerdo e o direito.',
+  left: 'ATIVO EM TUDO: O som sai 100% no ouvido esquerdo.',
+  right: 'ATIVO EM TUDO: O som sai 100% no ouvido direito.',
+  door: 'ATIVO EM TUDO: Filtro abafado de porta de quarto (convence até no Valorant mono).',
+  manual: 'ATIVO EM TUDO: Arraste o ponto luminoso no radar para posicionar o som ao vivo.'
 };
 
 const engine = new VoxAudioEngine();
@@ -18,34 +28,92 @@ const engine = new VoxAudioEngine();
 const state = {
   pads: [],
   activeCategory: 'Todos',
-  playingPadIds: new Set(),
+  activeView: 'deck',
+  allowOverlap: false,
+  hotkeysEnabled: true,
+  hotkeyCount: 0,
+  micEnabled: false,
+  monitorEnabled: true,
+  virtualOutLabel: '',
   prefs: loadPrefs()
 };
 
 const el = {
-  btnInitAudio: document.getElementById('btnInitAudio'),
-  btnStopAll: document.getElementById('btnStopAll'),
-  hotkeyBadge: document.getElementById('hotkeyBadge'),
-  btnRefreshDevices: document.getElementById('btnRefreshDevices'),
-  selectMicInput: document.getElementById('selectMicInput'),
-  toggleMicPassthrough: document.getElementById('toggleMicPassthrough'),
-  rangeMicGain: document.getElementById('rangeMicGain'),
-  valMicGain: document.getElementById('valMicGain'),
-  selectVirtualOut: document.getElementById('selectVirtualOut'),
-  virtualOutHint: document.getElementById('virtualOutHint'),
-  rangeVirtualVol: document.getElementById('rangeVirtualVol'),
-  valVirtualVol: document.getElementById('valVirtualVol'),
-  selectMonitorOut: document.getElementById('selectMonitorOut'),
-  rangeMonitorVol: document.getElementById('rangeMonitorVol'),
-  valMonitorVol: document.getElementById('valMonitorVol'),
-  meterMic: document.getElementById('meterMic'),
-  meterLeft: document.getElementById('meterLeft'),
-  meterRight: document.getElementById('meterRight'),
+  // Nav & Top status
+  navTabDeck: document.getElementById('navTabDeck'),
+  navTabAudio: document.getElementById('navTabAudio'),
+  navAudioDot: document.getElementById('navAudioDot'),
+  viewDeck: document.getElementById('viewDeck'),
+  viewAudio: document.getElementById('viewAudio'),
+  btnAudioEngine: document.getElementById('btnAudioEngine'),
+  audioEngineLabel: document.getElementById('audioEngineLabel'),
+  btnHotkeysToggle: document.getElementById('btnHotkeysToggle'),
+  hotkeyLabel: document.getElementById('hotkeyLabel'),
+
+  // Deck
   categoryTabs: document.getElementById('categoryTabs'),
   padGrid: document.getElementById('padGrid'),
   dropZone: document.getElementById('dropZone'),
   dropOverlay: document.getElementById('dropOverlay'),
+  btnOverlapToggle: document.getElementById('btnOverlapToggle'),
+  overlapLabel: document.getElementById('overlapLabel'),
+  btnRestorePresets: document.getElementById('btnRestorePresets'),
   btnOpenUploadModal: document.getElementById('btnOpenUploadModal'),
+
+  // 8D Spatial Panel
+  spatialRadar: document.getElementById('spatialRadar'),
+  spatialModeButtons: document.getElementById('spatialModeButtons'),
+  spatialStatusPill: document.getElementById('spatialStatusPill'),
+  spatialStatusDesc: document.getElementById('spatialStatusDesc'),
+  btnTestSpatial: document.getElementById('btnTestSpatial'),
+  rangeOrbitSpeed: document.getElementById('rangeOrbitSpeed'),
+  valOrbitSpeed: document.getElementById('valOrbitSpeed'),
+  rangeReverbWet: document.getElementById('rangeReverbWet'),
+  valReverbWet: document.getElementById('valReverbWet'),
+
+  // TTS Studio
+  selectTtsVoice: document.getElementById('selectTtsVoice'),
+  ttsText: document.getElementById('ttsText'),
+  rangeTtsRate: document.getElementById('rangeTtsRate'),
+  valTtsRate: document.getElementById('valTtsRate'),
+  rangeTtsPitch: document.getElementById('rangeTtsPitch'),
+  valTtsPitch: document.getElementById('valTtsPitch'),
+  selectTtsSpatial: document.getElementById('selectTtsSpatial'),
+  btnTtsSpeak: document.getElementById('btnTtsSpeak'),
+  btnTtsSavePad: document.getElementById('btnTtsSavePad'),
+
+  // Audio Routing View
+  btnRefreshDevices: document.getElementById('btnRefreshDevices'),
+  cardMicRoute: document.getElementById('cardMicRoute'),
+  cardVirtualRoute: document.getElementById('cardVirtualRoute'),
+  cardMonitorRoute: document.getElementById('cardMonitorRoute'),
+  btnMicSwitchCard: document.getElementById('btnMicSwitchCard'),
+  btnMonitorSwitchCard: document.getElementById('btnMonitorSwitchCard'),
+  virtualStatusBadge: document.getElementById('virtualStatusBadge'),
+  selectMicInput: document.getElementById('selectMicInput'),
+  rangeMicGain: document.getElementById('rangeMicGain'),
+  valMicGain: document.getElementById('valMicGain'),
+  selectVirtualOut: document.getElementById('selectVirtualOut'),
+  rangeVirtualVol: document.getElementById('rangeVirtualVol'),
+  valVirtualVol: document.getElementById('valVirtualVol'),
+  btnTestVirtualCall: document.getElementById('btnTestVirtualCall'),
+  selectMonitorOut: document.getElementById('selectMonitorOut'),
+  rangeMonitorVol: document.getElementById('rangeMonitorVol'),
+  valMonitorVol: document.getElementById('valMonitorVol'),
+
+  // Bottom Control Dock
+  btnDockMic: document.getElementById('btnDockMic'),
+  dockMicLabel: document.getElementById('dockMicLabel'),
+  btnDockMonitor: document.getElementById('btnDockMonitor'),
+  dockMonitorLabel: document.getElementById('dockMonitorLabel'),
+  btnDockVirtualStatus: document.getElementById('btnDockVirtualStatus'),
+  dockVirtualLabel: document.getElementById('dockVirtualLabel'),
+  meterMic: document.getElementById('meterMic'),
+  meterLeft: document.getElementById('meterLeft'),
+  meterRight: document.getElementById('meterRight'),
+  btnStopAll: document.getElementById('btnStopAll'),
+
+  // Upload Modal
   uploadModal: document.getElementById('uploadModal'),
   btnCloseUploadModal: document.getElementById('btnCloseUploadModal'),
   btnCancelUpload: document.getElementById('btnCancelUpload'),
@@ -63,23 +131,8 @@ const el = {
   uploadPadVolume: document.getElementById('uploadPadVolume'),
   valUploadVolume: document.getElementById('valUploadVolume'),
   btnSubmitUpload: document.getElementById('btnSubmitUpload'),
-  btnRestorePresets: document.getElementById('btnRestorePresets'),
-  spatialRadar: document.getElementById('spatialRadar'),
-  spatialModeButtons: document.getElementById('spatialModeButtons'),
-  toggleSpatialOverride: document.getElementById('toggleSpatialOverride'),
-  rangeOrbitSpeed: document.getElementById('rangeOrbitSpeed'),
-  valOrbitSpeed: document.getElementById('valOrbitSpeed'),
-  rangeReverbWet: document.getElementById('rangeReverbWet'),
-  valReverbWet: document.getElementById('valReverbWet'),
-  selectTtsVoice: document.getElementById('selectTtsVoice'),
-  ttsText: document.getElementById('ttsText'),
-  rangeTtsRate: document.getElementById('rangeTtsRate'),
-  valTtsRate: document.getElementById('valTtsRate'),
-  rangeTtsPitch: document.getElementById('rangeTtsPitch'),
-  valTtsPitch: document.getElementById('valTtsPitch'),
-  selectTtsSpatial: document.getElementById('selectTtsSpatial'),
-  btnTtsSpeak: document.getElementById('btnTtsSpeak'),
-  btnTtsSavePad: document.getElementById('btnTtsSavePad'),
+
+  // Edit Modal
   editModal: document.getElementById('editModal'),
   btnCloseModal: document.getElementById('btnCloseModal'),
   editPadForm: document.getElementById('editPadForm'),
@@ -92,6 +145,7 @@ const el = {
   editPadVolume: document.getElementById('editPadVolume'),
   valEditVolume: document.getElementById('valEditVolume'),
   btnDeletePad: document.getElementById('btnDeletePad'),
+
   toast: document.getElementById('toast')
 };
 
@@ -100,7 +154,7 @@ function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 3200);
+  toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 3000);
 }
 
 function loadPrefs() {
@@ -118,23 +172,124 @@ function savePrefs(patch) {
   } catch {}
 }
 
-// Spatial Radar Setup
-const radar = new SpatialRadar(el.spatialRadar, {
-  onManualMove: (pos) => {
-    setGlobalSpatialMode('manual');
-    engine.setSpatialConfig({ manualPos: pos, override: true });
-    el.toggleSpatialOverride.checked = true;
-  }
-});
+// Navigation Views
+function switchView(viewName) {
+  state.activeView = viewName;
+  el.viewDeck.classList.toggle('active', viewName === 'deck');
+  el.viewAudio.classList.toggle('active', viewName === 'audio');
+  el.navTabDeck.classList.toggle('active', viewName === 'deck');
+  el.navTabAudio.classList.toggle('active', viewName === 'audio');
+  el.navTabDeck.setAttribute('aria-selected', String(viewName === 'deck'));
+  el.navTabAudio.setAttribute('aria-selected', String(viewName === 'audio'));
+}
 
-function setGlobalSpatialMode(mode) {
-  engine.setSpatialConfig({ mode });
-  for (const btn of el.spatialModeButtons.querySelectorAll('.mode-btn')) {
-    btn.classList.toggle('active', btn.dataset.mode === mode);
+// Clear Visual State Synchronizers (Every Button Explicitly Shows ON vs OFF)
+function syncAudioEngineUI() {
+  if (engine.isRunning()) {
+    el.btnAudioEngine.className = 'toggle-pill pill-on';
+    el.audioEngineLabel.textContent = 'Áudio Ativo 48kHz';
+  } else {
+    el.btnAudioEngine.className = 'toggle-pill pill-warn';
+    el.audioEngineLabel.textContent = 'Clique p/ Ativar Áudio';
   }
 }
 
-// Render Loop (Radar + VU Meters)
+function syncHotkeysUI(status) {
+  if (status) {
+    state.hotkeyCount = status.count || 0;
+    state.hotkeysEnabled = Boolean(status.active);
+  }
+  if (state.hotkeysEnabled) {
+    el.btnHotkeysToggle.className = 'toggle-pill pill-on';
+    el.hotkeyLabel.textContent = `Atalhos: ON (${state.hotkeyCount})`;
+  } else {
+    el.btnHotkeysToggle.className = 'toggle-pill pill-off';
+    el.hotkeyLabel.textContent = 'Atalhos: OFF';
+  }
+}
+
+function syncOverlapUI() {
+  el.btnOverlapToggle.className = state.allowOverlap ? 'toggle-pill pill-on' : 'toggle-pill pill-off';
+  el.overlapLabel.textContent = state.allowOverlap ? 'Sobrepor: ON' : 'Sobrepor: OFF';
+}
+
+function syncMicUI() {
+  el.btnDockMic.className = `dock-toggle ${state.micEnabled ? 'on' : 'off'}`;
+  el.dockMicLabel.textContent = state.micEnabled ? '🎙️ MIC NA CALL: ON' : '🎙️ MIC NA CALL: OFF';
+
+  el.btnMicSwitchCard.className = `switch-btn ${state.micEnabled ? 'on' : 'off'}`;
+  el.btnMicSwitchCard.setAttribute('aria-pressed', String(state.micEnabled));
+  el.btnMicSwitchCard.querySelector('.switch-text').textContent = state.micEnabled ? 'ON' : 'OFF';
+  el.cardMicRoute.classList.toggle('card-active', state.micEnabled);
+}
+
+function syncMonitorUI() {
+  el.btnDockMonitor.className = `dock-toggle ${state.monitorEnabled ? 'on' : 'off'}`;
+  el.dockMonitorLabel.textContent = state.monitorEnabled ? '🎧 FONE: ON' : '🔇 FONE: MUDO';
+
+  el.btnMonitorSwitchCard.className = `switch-btn ${state.monitorEnabled ? 'on' : 'off'}`;
+  el.btnMonitorSwitchCard.setAttribute('aria-pressed', String(state.monitorEnabled));
+  el.btnMonitorSwitchCard.querySelector('.switch-text').textContent = state.monitorEnabled ? 'ON' : 'MUDO';
+  el.cardMonitorRoute.classList.toggle('card-active', state.monitorEnabled);
+}
+
+function syncVirtualCableUI() {
+  const hasCable = Boolean(el.selectVirtualOut.value);
+  const selectedText = el.selectVirtualOut.options[el.selectVirtualOut.selectedIndex]?.textContent || '';
+  const cleanLabel = selectedText.replace(/^★\s*/, '').slice(0, 26);
+
+  el.navAudioDot.className = `nav-dot ${hasCable ? 'dot-ok' : 'dot-warn'}`;
+
+  if (hasCable) {
+    el.virtualStatusBadge.className = 'state-badge state-ok';
+    el.virtualStatusBadge.textContent = 'CONECTADO';
+    el.cardVirtualRoute.classList.add('card-active');
+    el.cardVirtualRoute.classList.remove('card-warn');
+
+    el.btnDockVirtualStatus.className = 'dock-status ok';
+    el.dockVirtualLabel.textContent = `Cabo: ${cleanLabel}`;
+  } else {
+    el.virtualStatusBadge.className = 'state-badge state-warn';
+    el.virtualStatusBadge.textContent = 'SOMENTE FONE';
+    el.cardVirtualRoute.classList.remove('card-active');
+    el.cardVirtualRoute.classList.add('card-warn');
+
+    el.btnDockVirtualStatus.className = 'dock-status warn';
+    el.dockVirtualLabel.textContent = 'Sem Cabo Virtual (Configurar)';
+  }
+}
+
+function setSpatialMode(mode, { announce = false } = {}) {
+  const isOverride = mode !== 'normal';
+  engine.setSpatialConfig({ mode, override: isOverride });
+
+  for (const btn of el.spatialModeButtons.querySelectorAll('.mode-btn')) {
+    btn.classList.toggle('active', btn.dataset.mode === mode);
+  }
+
+  if (isOverride) {
+    el.spatialStatusPill.className = 'state-badge state-cyan';
+    el.spatialStatusPill.textContent = `ATIVO: ${SPATIAL_LABELS[mode] || mode}`;
+  } else {
+    el.spatialStatusPill.className = 'state-badge state-neutral';
+    el.spatialStatusPill.textContent = 'MODO PADRÃO';
+  }
+  el.spatialStatusDesc.textContent = SPATIAL_DESCRIPTIONS[mode] || '';
+
+  if (announce) {
+    showToast(isOverride ? `Efeito ${SPATIAL_LABELS[mode]} ATIVADO ao vivo!` : 'Efeito global desativado (usando modo de cada botão).');
+  }
+}
+
+// Spatial Radar
+const radar = new SpatialRadar(el.spatialRadar, {
+  onManualMove: (pos) => {
+    setSpatialMode('manual');
+    engine.setSpatialConfig({ manualPos: pos, override: true });
+  }
+});
+
+// Real-Time Visual Loop (Meters, Radar, Live Pad Progress & Stop Button Counter)
 function startVisualLoop() {
   const frame = () => {
     const levels = engine.getLevels();
@@ -142,25 +297,51 @@ function startVisualLoop() {
     el.meterLeft.style.width = `${Math.round(levels.left * 100)}%`;
     el.meterRight.style.width = `${Math.round(levels.right * 100)}%`;
     radar.render(engine.currentVisualPos, engine.activeVoices.size > 0);
+
+    // Update live progress bars & playing badges on pads
+    const progressMap = engine.getActivePadProgress();
+    for (const card of el.padGrid.querySelectorAll('.pad-card[data-pad-id]')) {
+      const id = card.dataset.padId;
+      const pct = progressMap.get(id);
+      const isPlaying = pct !== undefined;
+      card.classList.toggle('playing', isPlaying);
+      const pill = card.querySelector('.pad-play-pill');
+      const bar = card.querySelector('.pad-progress');
+      if (pill) pill.textContent = isPlaying ? '■ TOCANDO' : '▶ TOCAR';
+      if (bar) bar.style.width = isPlaying ? `${Math.round(pct * 100)}%` : '0%';
+    }
+
+    // Update Test 8D button live state
+    const testActive = progressMap.has('__spatial-test__');
+    el.btnTestSpatial.classList.toggle('btn-playing', testActive);
+    el.btnTestSpatial.textContent = testActive ? '■ Parar Teste 8D' : '🔊 Testar Efeito 8D no Fone';
+
+    // Update Stop All button live counter
+    const count = engine.activeVoices.size;
+    el.btnStopAll.classList.toggle('has-active', count > 0);
+    el.btnStopAll.textContent = count > 0 ? `■ PARAR TUDO (${count})` : '■ PARAR TUDO';
+
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
 
-// Audio Engine Activation & Device Discovery
-async function activateAudio() {
-  await engine.init();
-  el.btnInitAudio.textContent = '● Motor de Áudio Ativo';
-  el.btnInitAudio.classList.remove('btn-primary');
-  el.btnInitAudio.classList.add('btn-secondary');
-
+// Audio Activation & Device Enumeration
+async function ensureAudioReady({ silent = false } = {}) {
+  const running = await engine.init();
+  syncAudioEngineUI();
   engine.setVolumes({
     virtualSound: Number(el.rangeVirtualVol.value),
     monitorSound: Number(el.rangeMonitorVol.value),
     micGain: Number(el.rangeMicGain.value)
   });
-
-  await refreshDevices();
+  engine.setMonitorMuted(!state.monitorEnabled);
+  await engine.setVirtualMicSink(el.selectVirtualOut.value);
+  await engine.setMonitorSink(el.selectMonitorOut.value);
+  if (running && !silent) {
+    showToast('Motor de áudio 48kHz ativado!');
+  }
+  return running;
 }
 
 function isVirtualCableLabel(label) {
@@ -170,7 +351,6 @@ function isVirtualCableLabel(label) {
 async function refreshDevices() {
   const { inputs, outputs } = await engine.listDevices();
 
-  // Populate Mic Inputs
   el.selectMicInput.innerHTML = '';
   for (const d of inputs) {
     const opt = document.createElement('option');
@@ -182,11 +362,10 @@ async function refreshDevices() {
     el.selectMicInput.value = state.prefs.micInputId;
   }
 
-  // Populate Virtual Mic Output
   el.selectVirtualOut.innerHTML = '';
   const noneOpt = document.createElement('option');
   noneOpt.value = '';
-  noneOpt.textContent = '— Nenhum cabo virtual selecionado (só monitor) —';
+  noneOpt.textContent = '— Nenhum cabo virtual selecionado (somente no fone) —';
   el.selectVirtualOut.appendChild(noneOpt);
 
   let autoVirtualId = '';
@@ -203,13 +382,6 @@ async function refreshDevices() {
   const chosenVirtual = outputs.some((d) => d.deviceId === savedVirtual) ? savedVirtual : autoVirtualId;
   el.selectVirtualOut.value = chosenVirtual || '';
 
-  if (autoVirtualId) {
-    el.virtualOutHint.textContent = 'Cabo virtual detectado!';
-  } else {
-    el.virtualOutHint.textContent = 'Instale VoiceMeeter ou VB-Cable';
-  }
-
-  // Populate Local Monitor Output
   el.selectMonitorOut.innerHTML = '';
   const defOpt = document.createElement('option');
   defOpt.value = '';
@@ -225,13 +397,36 @@ async function refreshDevices() {
     el.selectMonitorOut.value = state.prefs.monitorOutId;
   }
 
+  syncVirtualCableUI();
+
   if (engine.initialized) {
     await engine.setVirtualMicSink(el.selectVirtualOut.value);
     await engine.setMonitorSink(el.selectMonitorOut.value);
   }
 }
 
-// Library & Pads Rendering
+async function toggleMicPassthrough(nextState = !state.micEnabled) {
+  try {
+    await ensureAudioReady({ silent: true });
+    await engine.setMicPassthrough(nextState, el.selectMicInput.value);
+    state.micEnabled = nextState;
+    syncMicUI();
+    showToast(nextState ? 'Microfone LIGADO na saída virtual!' : 'Microfone DESLIGADO da saída virtual.');
+  } catch (err) {
+    state.micEnabled = false;
+    syncMicUI();
+    showToast(`Erro ao acessar microfone: ${err.message}`);
+  }
+}
+
+function toggleMonitor(nextState = !state.monitorEnabled) {
+  state.monitorEnabled = nextState;
+  engine.setMonitorMuted(!nextState);
+  syncMonitorUI();
+  showToast(nextState ? 'Retorno no seu fone LIGADO.' : 'Retorno no seu fone SILENCIADO (a call continua ouvindo).');
+}
+
+// Library & Pads
 async function loadLibrary() {
   const res = await fetch('/api/sounds');
   const data = await res.json();
@@ -267,7 +462,7 @@ function renderPads() {
 
   for (const pad of filtered) {
     const card = document.createElement('div');
-    card.className = `pad-card ${state.playingPadIds.has(pad.id) ? 'playing' : ''}`;
+    card.className = 'pad-card';
     card.style.setProperty('--pad-color', pad.color || '#8b5cf6');
     card.dataset.padId = pad.id;
 
@@ -281,9 +476,11 @@ function renderPads() {
       </div>
       <div class="pad-name">${escapeHtml(pad.name)}</div>
       <div class="pad-meta">
-        <span class="pad-badge ${isSpatial ? 'spatial-active' : ''}">${escapeHtml(spatialLabel)}</span>
+        <span class="pad-play-pill">▶ TOCAR</span>
+        ${isSpatial ? `<span class="pad-badge spatial-active">${escapeHtml(spatialLabel)}</span>` : ''}
         ${pad.hotkey ? `<span class="pad-badge">${escapeHtml(shortHotkey(pad.hotkey))}</span>` : ''}
       </div>
+      <div class="pad-progress"></div>
     `;
 
     card.addEventListener('click', (e) => {
@@ -297,7 +494,6 @@ function renderPads() {
     el.padGrid.appendChild(card);
   }
 
-  // Always show quick "+ Add Audio" card on the deck
   const addCard = document.createElement('button');
   addCard.type = 'button';
   addCard.className = 'pad-card pad-card-add';
@@ -324,36 +520,26 @@ function escapeHtml(str) {
 
 async function triggerPad(pad) {
   try {
-    if (!engine.initialized) await activateAudio();
+    await ensureAudioReady({ silent: true });
 
-    state.playingPadIds.add(pad.id);
-    updatePadPlayingClass(pad.id, true);
+    // When Overlap is OFF: clicking a playing pad STOPS it cleanly; clicking another switches to it
+    if (!state.allowOverlap) {
+      const wasPlayingThis = engine.stopPad(pad.id);
+      if (wasPlayingThis) return;
+      engine.stopAll();
+    }
 
     await engine.playUrl(pad.url, {
       volume: Number(pad.volume) || 1.0,
       spatialMode: pad.spatialMode || 'normal',
-      padId: pad.id,
-      onEnded: () => {
-        const stillActive = [...engine.activeVoices].some((v) => v.padId === pad.id);
-        if (!stillActive) {
-          state.playingPadIds.delete(pad.id);
-          updatePadPlayingClass(pad.id, false);
-        }
-      }
+      padId: pad.id
     });
   } catch (err) {
-    state.playingPadIds.delete(pad.id);
-    updatePadPlayingClass(pad.id, false);
     showToast(`Erro ao tocar: ${err.message}`);
   }
 }
 
-function updatePadPlayingClass(padId, isPlaying) {
-  const card = el.padGrid.querySelector(`[data-pad-id="${CSS.escape(padId)}"]`);
-  if (card) card.classList.toggle('playing', isPlaying);
-}
-
-// File Upload Modal (single file with preview + full metadata) & Batch Drag-and-Drop
+// Upload Modal + Batch Drag & Drop
 let pendingUploadFile = null;
 let previewObjectUrl = null;
 
@@ -378,7 +564,7 @@ function setPendingUploadFile(file) {
   }
 
   const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
-  el.uploadFileLabel.textContent = `Arquivo selecionado: ${file.name} (${sizeMb} MB)`;
+  el.uploadFileLabel.textContent = `Selecionado: ${file.name} (${sizeMb} MB)`;
   const cleanName = file.name.replace(/\.[^/.]+$/, '').slice(0, 48);
   if (!el.uploadPadName.value.trim() || el.uploadPadName.dataset.autoFilled === '1') {
     el.uploadPadName.value = cleanName;
@@ -439,9 +625,7 @@ async function loadVoices() {
     opt.textContent = `${v.label} — ${v.style}`;
     el.selectTtsVoice.appendChild(opt);
   }
-  if (state.prefs.ttsVoice) {
-    el.selectTtsVoice.value = state.prefs.ttsVoice;
-  }
+  if (state.prefs.ttsVoice) el.selectTtsVoice.value = state.prefs.ttsVoice;
 }
 
 async function speakTtsNow() {
@@ -454,7 +638,7 @@ async function speakTtsNow() {
   el.btnTtsSpeak.disabled = true;
   el.btnTtsSpeak.textContent = 'Gerando voz...';
   try {
-    if (!engine.initialized) await activateAudio();
+    await ensureAudioReady({ silent: true });
     const res = await fetch('/api/tts/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -472,13 +656,18 @@ async function speakTtsNow() {
     }
 
     const audioArr = await res.arrayBuffer();
+    el.btnTtsSpeak.textContent = '🔊 Falando...';
     await engine.playArrayBuffer(audioArr, {
       volume: 1.05,
-      spatialMode: el.selectTtsSpatial.value
+      spatialMode: el.selectTtsSpatial.value,
+      padId: '__tts-live__',
+      onEnded: () => {
+        el.btnTtsSpeak.disabled = false;
+        el.btnTtsSpeak.textContent = '▶ Falar Agora';
+      }
     });
   } catch (err) {
     showToast(err.message);
-  } finally {
     el.btnTtsSpeak.disabled = false;
     el.btnTtsSpeak.textContent = '▶ Falar Agora';
   }
@@ -535,22 +724,25 @@ function closeEditModal() {
   el.editModal.classList.add('hidden');
 }
 
-// Global Hotkeys SSE Listener (works even when Valorant is in focus!)
+// Global Hotkeys SSE Stream
 function connectEventStream() {
   const es = new EventSource('/api/events');
 
   es.addEventListener('connected', (ev) => {
     const data = JSON.parse(ev.data || '{}');
-    updateHotkeyBadge(data.hotkeys);
+    syncHotkeysUI(data.hotkeys);
+  });
+
+  es.addEventListener('hotkey-status', (ev) => {
+    const status = JSON.parse(ev.data || '{}');
+    syncHotkeysUI(status);
   });
 
   es.addEventListener('hotkey', (ev) => {
     const data = JSON.parse(ev.data || '{}');
     if (data.type === 'stop-all') {
       engine.stopAll();
-      state.playingPadIds.clear();
-      renderPads();
-      showToast('Todos os sons parados (Hotkey Global)');
+      showToast('Todos os sons parados (Atalho Global)');
       return;
     }
     if (data.type === 'pad' && data.padId) {
@@ -560,23 +752,11 @@ function connectEventStream() {
   });
 }
 
-function updateHotkeyBadge(status) {
-  if (status?.active) {
-    el.hotkeyBadge.className = 'status-pill status-ok';
-    el.hotkeyBadge.innerHTML = `<span class="dot"></span> Hotkeys Globais (${status.count})`;
-  } else {
-    el.hotkeyBadge.className = 'status-pill status-neutral';
-    el.hotkeyBadge.innerHTML = `<span class="dot"></span> Hotkeys Locais`;
-  }
-}
-
-// Local Browser Hotkeys (fallback when window is focused)
+// Local Keyboard Shortcuts (Esc stops all)
 window.addEventListener('keydown', (e) => {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
   if (e.code === 'Escape') {
     engine.stopAll();
-    state.playingPadIds.clear();
-    renderPads();
     return;
   }
 
@@ -590,8 +770,6 @@ window.addEventListener('keydown', (e) => {
   if (combo === 'Ctrl+Alt+Numpad0') {
     e.preventDefault();
     engine.stopAll();
-    state.playingPadIds.clear();
-    renderPads();
     return;
   }
 
@@ -602,45 +780,62 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Event Wiring
-el.btnInitAudio.addEventListener('click', () => activateAudio().then(() => showToast('Motor de áudio 48kHz ativado!')));
+// Event Listeners
+el.navTabDeck.addEventListener('click', () => switchView('deck'));
+el.navTabAudio.addEventListener('click', () => switchView('audio'));
+el.btnDockVirtualStatus.addEventListener('click', () => switchView('audio'));
+
+el.btnAudioEngine.addEventListener('click', () => ensureAudioReady());
+
+el.btnHotkeysToggle.addEventListener('click', async () => {
+  const next = !state.hotkeysEnabled;
+  const res = await fetch('/api/hotkeys/toggle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: next })
+  });
+  const data = await res.json();
+  syncHotkeysUI(data.hotkeys);
+  showToast(next ? 'Atalhos globais ATIVADOS.' : 'Atalhos globais DESATIVADOS.');
+});
+
+el.btnOverlapToggle.addEventListener('click', () => {
+  state.allowOverlap = !state.allowOverlap;
+  syncOverlapUI();
+  showToast(state.allowOverlap ? 'Sobrepor sons ATIVADO (vários sons juntos).' : 'Modo 1 som por vez ATIVADO (clicar novamente para o som).');
+});
 
 el.btnStopAll.addEventListener('click', () => {
   engine.stopAll();
-  state.playingPadIds.clear();
-  renderPads();
+  el.btnTtsSpeak.disabled = false;
+  el.btnTtsSpeak.textContent = '▶ Falar Agora';
 });
 
-el.btnRefreshDevices.addEventListener('click', () => refreshDevices().then(() => showToast('Lista de dispositivos atualizada.')));
+el.btnDockMic.addEventListener('click', () => toggleMicPassthrough());
+el.btnMicSwitchCard.addEventListener('click', () => toggleMicPassthrough());
+
+el.btnDockMonitor.addEventListener('click', () => toggleMonitor());
+el.btnMonitorSwitchCard.addEventListener('click', () => toggleMonitor());
+
+el.btnRefreshDevices.addEventListener('click', () => refreshDevices().then(() => showToast('Dispositivos atualizados!')));
 
 el.selectMicInput.addEventListener('change', async () => {
   savePrefs({ micInputId: el.selectMicInput.value });
-  if (el.toggleMicPassthrough.checked) {
-    await activateAudio();
-    await engine.setMicPassthrough(true, el.selectMicInput.value);
-  }
-});
-
-el.toggleMicPassthrough.addEventListener('change', async () => {
-  try {
-    await activateAudio();
-    await engine.setMicPassthrough(el.toggleMicPassthrough.checked, el.selectMicInput.value);
-    showToast(el.toggleMicPassthrough.checked ? 'Microfone roteado para a saída virtual.' : 'Passthrough do microfone desativado.');
-  } catch (err) {
-    el.toggleMicPassthrough.checked = false;
-    showToast(`Erro ao acessar microfone: ${err.message}`);
+  if (state.micEnabled) {
+    await toggleMicPassthrough(true);
   }
 });
 
 el.selectVirtualOut.addEventListener('change', async () => {
   savePrefs({ virtualOutId: el.selectVirtualOut.value });
-  await activateAudio();
+  syncVirtualCableUI();
+  await ensureAudioReady({ silent: true });
   await engine.setVirtualMicSink(el.selectVirtualOut.value);
 });
 
 el.selectMonitorOut.addEventListener('change', async () => {
   savePrefs({ monitorOutId: el.selectMonitorOut.value });
-  await activateAudio();
+  await ensureAudioReady({ silent: true });
   await engine.setMonitorSink(el.selectMonitorOut.value);
 });
 
@@ -662,19 +857,28 @@ el.rangeMonitorVol.addEventListener('input', () => {
   engine.setVolumes({ monitorSound: v });
 });
 
-// Spatial UI Events
-el.spatialModeButtons.addEventListener('click', (e) => {
-  const btn = e.target.closest('.mode-btn');
-  if (!btn) return;
-  setGlobalSpatialMode(btn.dataset.mode);
-  if (btn.dataset.mode !== 'normal') {
-    el.toggleSpatialOverride.checked = true;
-    engine.setSpatialConfig({ override: true });
+el.btnTestVirtualCall.addEventListener('click', async () => {
+  await ensureAudioReady({ silent: true });
+  const tocToc = state.pads.find((p) => p.id === 'preset-toc-toc-8d') || state.pads[0];
+  if (tocToc) {
+    await triggerPad(tocToc);
+    showToast('Tocando som de teste! Veja as barras ESQ e DIR na barra inferior.');
+  } else {
+    await engine.playSpatialTestTone();
   }
 });
 
-el.toggleSpatialOverride.addEventListener('change', () => {
-  engine.setSpatialConfig({ override: el.toggleSpatialOverride.checked });
+// Spatial 8D Events
+el.spatialModeButtons.addEventListener('click', (e) => {
+  const btn = e.target.closest('.mode-btn');
+  if (!btn) return;
+  setSpatialMode(btn.dataset.mode, { announce: true });
+});
+
+el.btnTestSpatial.addEventListener('click', async () => {
+  if (engine.stopPad('__spatial-test__')) return;
+  await ensureAudioReady({ silent: true });
+  await engine.playSpatialTestTone();
 });
 
 el.rangeOrbitSpeed.addEventListener('input', () => {
@@ -696,20 +900,16 @@ el.btnCancelUpload.addEventListener('click', closeUploadModal);
 el.uploadModal.addEventListener('click', (e) => {
   if (e.target === el.uploadModal) closeUploadModal();
 });
-
 el.uploadFileInput.addEventListener('change', (e) => {
   const file = e.target.files?.[0];
   if (file) setPendingUploadFile(file);
 });
-
 el.uploadPadName.addEventListener('input', () => {
   el.uploadPadName.dataset.autoFilled = '0';
 });
-
 el.uploadPadVolume.addEventListener('input', () => {
   el.valUploadVolume.textContent = `${Math.round(Number(el.uploadPadVolume.value) * 100)}%`;
 });
-
 el.modalFileDrop.addEventListener('dragover', (e) => {
   e.preventDefault();
   el.modalFileDrop.classList.add('drag-active');
@@ -726,10 +926,7 @@ el.modalFileDrop.addEventListener('drop', (e) => {
 
 el.uploadPadForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!pendingUploadFile) {
-    showToast('Selecione um arquivo de áudio primeiro.');
-    return;
-  }
+  if (!pendingUploadFile) return;
 
   el.btnSubmitUpload.disabled = true;
   el.btnSubmitUpload.textContent = 'Enviando...';
@@ -772,11 +969,8 @@ el.dropZone.addEventListener('drop', async (e) => {
   el.dropOverlay.classList.add('hidden');
   const files = e.dataTransfer?.files;
   if (!files?.length) return;
-  if (files.length === 1) {
-    openUploadModal(files[0]);
-  } else {
-    await uploadBatchFiles(files);
-  }
+  if (files.length === 1) openUploadModal(files[0]);
+  else await uploadBatchFiles(files);
 });
 
 el.btnRestorePresets.addEventListener('click', async () => {
@@ -789,11 +983,17 @@ el.btnRestorePresets.addEventListener('click', async () => {
 el.selectTtsVoice.addEventListener('change', () => savePrefs({ ttsVoice: el.selectTtsVoice.value }));
 el.rangeTtsRate.addEventListener('input', () => {
   const v = Number(el.rangeTtsRate.value);
-  el.valTtsRate.textContent = `${v > 0 ? '+' : ''}${v}%`;
+  el.valTtsRate.textContent = v === 0 ? 'Normal' : `${v > 0 ? '+' : ''}${v}%`;
 });
 el.rangeTtsPitch.addEventListener('input', () => {
   const v = Number(el.rangeTtsPitch.value);
-  el.valTtsPitch.textContent = `${v > 0 ? '+' : ''}${v} Hz`;
+  el.valTtsPitch.textContent = v === 0 ? 'Natural' : `${v > 0 ? '+' : ''}${v} Hz`;
+});
+el.ttsText.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'Enter') {
+    e.preventDefault();
+    speakTtsNow();
+  }
 });
 document.querySelectorAll('.chip[data-phrase]').forEach((chip) => {
   chip.addEventListener('click', () => {
@@ -803,7 +1003,7 @@ document.querySelectorAll('.chip[data-phrase]').forEach((chip) => {
 el.btnTtsSpeak.addEventListener('click', speakTtsNow);
 el.btnTtsSavePad.addEventListener('click', saveTtsAsPad);
 
-// Modal Events
+// Edit Modal Events
 el.btnCloseModal.addEventListener('click', closeEditModal);
 el.editModal.addEventListener('click', (e) => {
   if (e.target === el.editModal) closeEditModal();
@@ -844,14 +1044,21 @@ el.btnDeletePad.addEventListener('click', async () => {
 
 // Boot
 async function boot() {
+  syncOverlapUI();
+  syncMicUI();
+  syncMonitorUI();
+  setSpatialMode('normal');
+
   await Promise.all([loadLibrary(), loadVoices()]);
   await refreshDevices().catch(() => {});
+  // Auto-start Web Audio immediately (works out of the box in Electron!)
+  await ensureAudioReady({ silent: true }).catch(() => syncAudioEngineUI());
+
   connectEventStream();
   startVisualLoop();
 
-  // Check health once to refresh hotkey badge
   const h = await fetch('/api/health').then((r) => r.json()).catch(() => null);
-  if (h?.hotkeys) updateHotkeyBadge(h.hotkeys);
+  if (h?.hotkeys) syncHotkeysUI(h.hotkeys);
 }
 
 boot();

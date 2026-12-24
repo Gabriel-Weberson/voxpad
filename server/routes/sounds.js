@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import {
-  SOUNDS_DIR,
   addPad,
   deletePad,
+  getDataPaths,
   loadLibrary,
   resetPresets,
   updatePad
@@ -22,7 +23,11 @@ function decodeOriginalName(rawName) {
 }
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, SOUNDS_DIR),
+  destination: (_req, _file, cb) => {
+    const { soundsDir } = getDataPaths();
+    fs.mkdirSync(soundsDir, { recursive: true });
+    cb(null, soundsDir);
+  },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     const safeExt = ALLOWED_EXTENSIONS.has(ext) ? ext : '.mp3';
@@ -33,7 +38,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB max per audio pad
+  limits: { fileSize: 25 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXTENSIONS.has(ext) || file.mimetype.startsWith('audio/')) {
@@ -61,7 +66,7 @@ export function createSoundsRouter({ onPadsChanged }) {
     const baseName = path.basename(decodedFileName, path.extname(decodedFileName));
     const name = (req.body.name || baseName).trim().slice(0, 48) || 'Novo Som';
     const category = (req.body.category || 'Custom').trim().slice(0, 24) || 'Custom';
-    const color = /^#[0-9a-fA-F]{6}$/.test(req.body.color || '') ? req.body.color : '#6366f1';
+    const color = /^#[0-9a-fA-F]{6}$/.test(req.body.color || '') ? req.body.color : '#8b5cf6';
     const hotkey = (req.body.hotkey || '').trim().slice(0, 32);
     const spatialMode = ['normal', 'orbit', 'pingpong', 'left', 'right', 'door'].includes(req.body.spatialMode)
       ? req.body.spatialMode
@@ -89,7 +94,7 @@ export function createSoundsRouter({ onPadsChanged }) {
   router.patch('/:id', (req, res) => {
     const updated = updatePad(req.params.id, req.body || {});
     if (!updated) {
-      return res.status(404).json({ error: 'Pad não encontrado.' });
+      return res.status(404).json({ error: 'Botão não encontrado.' });
     }
     onPadsChanged?.();
     res.json(updated);
@@ -98,7 +103,7 @@ export function createSoundsRouter({ onPadsChanged }) {
   router.delete('/:id', (req, res) => {
     const removed = deletePad(req.params.id);
     if (!removed) {
-      return res.status(404).json({ error: 'Pad não encontrado.' });
+      return res.status(404).json({ error: 'Botão não encontrado.' });
     }
     onPadsChanged?.();
     res.json({ deleted: true, id: req.params.id });
