@@ -1,3 +1,4 @@
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
@@ -30,7 +31,13 @@ export async function startVoxPadServer({
 
   app.use('/media/presets', express.static(presetsDir));
   app.use('/media/sounds', express.static(soundsDir));
-  app.use(express.static(PUBLIC_DIR));
+  app.use(
+    express.static(PUBLIC_DIR, {
+      setHeaders: (res) => {
+        res.setHeader('Cache-Control', 'no-store');
+      }
+    })
+  );
 
   const sseClients = new Set();
 
@@ -104,20 +111,30 @@ export async function startVoxPadServer({
     res.status(400).json({ error: err?.message || 'Erro interno no servidor.' });
   });
 
-  const server = await new Promise((resolve, reject) => {
-    const srv = app.listen(port, '127.0.0.1', () => resolve(srv));
-    srv.on('error', (err) => {
-      // If default port is busy, fall back to any available ephemeral local port
-      if (err.code === 'EADDRINUSE' && port !== 0) {
-        const fallback = app.listen(0, '127.0.0.1', () => resolve(fallback));
-        fallback.on('error', reject);
-      } else {
-        reject(err);
-      }
+  const listenOnPort = (targetPort) =>
+    new Promise((resolve, reject) => {
+      const srv = http.createServer(app);
+      srv.once('error', reject);
+      srv.once('listening', () => {
+        srv.removeListener('error', reject);
+        resolve(srv);
+      });
+      srv.listen(targetPort, '127.0.0.1');
     });
-  });
 
-  const actualPort = server.address().port;
+  let server;
+  try {
+    server = await listenOnPort(port);
+  } catch (err) {
+    if (err?.code === 'EADDRINUSE' && port !== 0) {
+      server = await listenOnPort(0);
+    } else {
+      throw err;
+    }
+  }
+
+  const addr = server.address();
+  const actualPort = typeof addr === 'object' && addr ? addr.port : port;
   refreshHotkeys();
 
   return {
