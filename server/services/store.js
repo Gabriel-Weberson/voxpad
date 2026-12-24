@@ -1,0 +1,127 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { STARTER_PRESETS, ensurePresetSounds } from './presets.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const DATA_DIR = path.resolve(__dirname, '../../data');
+export const SOUNDS_DIR = path.join(DATA_DIR, 'sounds');
+const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
+
+const DEFAULT_SETTINGS = {
+  globalHotkeysEnabled: true,
+  defaultSpatialMode: 'normal',
+  orbitSpeedHz: 0.35,
+  reverbWet: 0.22
+};
+
+function createInitialLibrary() {
+  return {
+    version: 1,
+    settings: { ...DEFAULT_SETTINGS },
+    pads: STARTER_PRESETS.map(({ generator, ...meta }) => ({
+      ...meta,
+      url: `/media/presets/${meta.filename}`,
+      createdAt: new Date().toISOString()
+    }))
+  };
+}
+
+export function initStore() {
+  fs.mkdirSync(SOUNDS_DIR, { recursive: true });
+  ensurePresetSounds();
+
+  if (!fs.existsSync(LIBRARY_FILE)) {
+    saveLibrary(createInitialLibrary());
+  }
+}
+
+export function loadLibrary() {
+  initStore();
+  try {
+    const raw = fs.readFileSync(LIBRARY_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return {
+      version: parsed.version || 1,
+      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+      pads: Array.isArray(parsed.pads) ? parsed.pads : []
+    };
+  } catch {
+    const fresh = createInitialLibrary();
+    saveLibrary(fresh);
+    return fresh;
+  }
+}
+
+export function saveLibrary(library) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tempFile = `${LIBRARY_FILE}.tmp`;
+  fs.writeFileSync(tempFile, JSON.stringify(library, null, 2), 'utf-8');
+  fs.renameSync(tempFile, LIBRARY_FILE);
+}
+
+export function addPad(pad) {
+  const lib = loadLibrary();
+  lib.pads.push(pad);
+  saveLibrary(lib);
+  return pad;
+}
+
+export function updatePad(id, patch) {
+  const lib = loadLibrary();
+  const idx = lib.pads.findIndex((p) => p.id === id);
+  if (idx === -1) return null;
+
+  const allowedFields = ['name', 'category', 'color', 'hotkey', 'volume', 'spatialMode'];
+  const current = { ...lib.pads[idx] };
+  for (const key of allowedFields) {
+    if (patch[key] !== undefined) {
+      current[key] = patch[key];
+    }
+  }
+  lib.pads[idx] = current;
+  saveLibrary(lib);
+  return current;
+}
+
+export function deletePad(id) {
+  const lib = loadLibrary();
+  const idx = lib.pads.findIndex((p) => p.id === id);
+  if (idx === -1) return null;
+
+  const [removed] = lib.pads.splice(idx, 1);
+  saveLibrary(lib);
+
+  // Only delete uploaded/TTS files inside data/sounds; keep starter presets intact
+  if (!removed.isPreset && removed.filename) {
+    const safeBase = path.basename(removed.filename);
+    const fullPath = path.join(SOUNDS_DIR, safeBase);
+    if (fullPath.startsWith(SOUNDS_DIR) && fs.existsSync(fullPath)) {
+      try {
+        fs.unlinkSync(fullPath);
+      } catch {
+        // Ignore locked file errors on Windows
+      }
+    }
+  }
+
+  return removed;
+}
+
+export function resetPresets() {
+  ensurePresetSounds();
+  const lib = loadLibrary();
+  const existingIds = new Set(lib.pads.map((p) => p.id));
+  for (const preset of STARTER_PRESETS) {
+    if (!existingIds.has(preset.id)) {
+      const { generator, ...meta } = preset;
+      lib.pads.unshift({
+        ...meta,
+        url: `/media/presets/${meta.filename}`,
+        createdAt: new Date().toISOString()
+      });
+    }
+  }
+  saveLibrary(lib);
+  return lib.pads;
+}

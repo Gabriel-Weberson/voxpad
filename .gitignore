@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# User runtime data (uploaded sounds, generated TTS clips, local preferences)
+data/sounds/*
+!data/sounds/.gitkeep
+data/presets/*
+!data/presets/.gitkeep
+data/tts-cache/*
+!data/tts-cache/.gitkeep
+data/library.json
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+.env

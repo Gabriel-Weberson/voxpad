@@ -1,0 +1,32 @@
+{
+  "name": "voxpad",
+  "version": "1.0.0",
+  "description": "Soundpad virtual gratuito com motor de áudio espacial 8D (HRTF) e voz IA feminina em PT-BR para Discord e Valorant",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "generate-presets": "node -e \"import('./server/services/presets.js').then(m => m.ensurePresetSounds())\""
+  },
+  "keywords": [
+    "soundpad",
+    "8d-audio",
+    "spatial-audio",
+    "web-audio-api",
+    "tts",
+    "ai-voice",
+    "discord",
+    "valorant",
+    "virtual-microphone"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "msedge-tts": "^2.1.1",
+    "multer": "^2.0.2"
+  }
+}

@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxPad 8D — Soundpad Virtual, Áudio Espacial & Voz IA</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+          <span class="wave-bar"></span>
+        </div>
+        <div>
+          <h1>VOXPAD <span>8D</span></h1>
+          <p class="subtitle">Soundpad Virtual • Áudio Espacial HRTF • Voz IA Feminina</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="hotkeyBadge" class="status-pill status-neutral" title="Hotkeys globais Win32 seguras para Valorant/Vanguard">
+          <span class="dot"></span>
+          Hotkeys: verificando...
+        </span>
+        <button id="btnInitAudio" class="btn btn-primary">
+          Ativar Motor de Áudio
+        </button>
+        <button id="btnStopAll" class="btn btn-danger" title="Parar todos os sons (Ctrl+Alt+Num0)">
+          ■ PARAR TUDO
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Studio Grid -->
+    <main class="studio-grid">
+      <!-- LEFT COLUMN: Audio Router + Soundpad Deck -->
+      <div class="main-col">
+        <!-- Audio Routing & Live VU Mixer -->
+        <section class="panel router-panel">
+          <div class="panel-head">
+            <h2>Roteamento de Áudio (Discord & Valorant)</h2>
+            <button id="btnRefreshDevices" class="btn btn-ghost btn-sm">↻ Atualizar Dispositivos</button>
+          </div>
+
+          <div class="router-grid">
+            <div class="route-box">
+              <div class="route-title">
+                <label for="selectMicInput">Microfone de Entrada (Seu Mic ou RVC)</label>
+                <label class="switch-inline">
+                  <input type="checkbox" id="toggleMicPassthrough" />
+                  <span>Passar para Saída</span>
+                </label>
+              </div>
+              <select id="selectMicInput"></select>
+              <div class="slider-row">
+                <span>Ganho Mic</span>
+                <input type="range" id="rangeMicGain" min="0" max="2" step="0.05" value="1" />
+                <strong id="valMicGain">100%</strong>
+              </div>
+            </div>
+
+            <div class="route-box highlight-box">
+              <div class="route-title">
+                <label for="selectVirtualOut">Saída p/ Microfone Virtual (Discord / Valorant)</label>
+                <span id="virtualOutHint" class="mini-tag">Selecione CABLE / VoiceMeeter</span>
+              </div>
+              <select id="selectVirtualOut"></select>
+              <div class="slider-row">
+                <span>Vol. na Call</span>
+                <input type="range" id="rangeVirtualVol" min="0" max="1.8" step="0.05" value="0.95" />
+                <strong id="valVirtualVol">95%</strong>
+              </div>
+            </div>
+
+            <div class="route-box">
+              <div class="route-title">
+                <label for="selectMonitorOut">Monitor Local (Seu Fone de Ouvido)</label>
+                <span class="mini-tag muted">Sem eco da sua voz</span>
+              </div>
+              <select id="selectMonitorOut"></select>
+              <div class="slider-row">
+                <span>Vol. Fone</span>
+                <input type="range" id="rangeMonitorVol" min="0" max="1.5" step="0.05" value="0.85" />
+                <strong id="valMonitorVol">85%</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Live Stereo VU Meters -->
+          <div class="meters-strip">
+            <div class="meter-item">
+              <span class="meter-label">MIC</span>
+              <div class="meter-track"><div id="meterMic" class="meter-fill meter-mic"></div></div>
+            </div>
+            <div class="meter-item">
+              <span class="meter-label">SAÍDA L</span>
+              <div class="meter-track"><div id="meterLeft" class="meter-fill meter-stereo"></div></div>
+            </div>
+            <div class="meter-item">
+              <span class="meter-label">SAÍDA R</span>
+              <div class="meter-track"><div id="meterRight" class="meter-fill meter-stereo"></div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Soundpad Deck -->
+        <section class="panel deck-panel" id="dropZone">
+          <div class="panel-head deck-head">
+            <div class="tabs-row" id="categoryTabs"></div>
+            <div class="deck-actions">
+              <button id="btnRestorePresets" class="btn btn-ghost btn-sm" title="Restaurar efeitos prontos (Toc-Toc 8D, etc.)">
+                Restaurar Presets
+              </button>
+              <button id="btnOpenUploadModal" class="btn btn-accent btn-sm">
+                + Adicionar Áudio (MP3/WAV)
+              </button>
+            </div>
+          </div>
+
+          <div id="dropOverlay" class="drop-overlay hidden">
+            Solte seus arquivos MP3 / WAV aqui para adicionar ao Soundpad
+          </div>
+
+          <div id="padGrid" class="pad-grid"></div>
+        </section>
+      </div>
+
+      <!-- RIGHT SIDEBAR: 8D Radar + AI Female Voice Studio + RVC Quick Guide -->
+      <aside class="rack-col">
+        <!-- 8D Spatial Engine -->
+        <section class="panel spatial-panel">
+          <div class="panel-head">
+            <h2>Motor Espacial 8D (HRTF)</h2>
+            <label class="switch-inline" title="Sobrescrever o modo espacial individual de todos os botões">
+              <input type="checkbox" id="toggleSpatialOverride" />
+              <span>Forçar em Tudo</span>
+            </label>
+          </div>
+
+          <div class="radar-wrap">
+            <canvas id="spatialRadar" width="240" height="196"></canvas>
+            <p class="radar-tip">Arraste no radar para mover o som manualmente ao redor da cabeça</p>
+          </div>
+
+          <div class="mode-pills" id="spatialModeButtons">
+            <button data-mode="normal" class="mode-btn active">Normal</button>
+            <button data-mode="orbit" class="mode-btn">Órbita 8D</button>
+            <button data-mode="pingpong" class="mode-btn">Esq ↔ Dir</button>
+            <button data-mode="left" class="mode-btn">Só Esq</button>
+            <button data-mode="right" class="mode-btn">Só Dir</button>
+            <button data-mode="door" class="mode-btn">Porta (Val.)</button>
+            <button data-mode="manual" class="mode-btn">Manual</button>
+          </div>
+
+          <div class="spatial-sliders">
+            <div class="slider-row">
+              <span>Velocidade 8D</span>
+              <input type="range" id="rangeOrbitSpeed" min="0.12" max="1.6" step="0.04" value="0.35" />
+              <strong id="valOrbitSpeed">0.35 Hz</strong>
+            </div>
+            <div class="slider-row">
+              <span>Reverb Sala</span>
+              <input type="range" id="rangeReverbWet" min="0" max="0.7" step="0.02" value="0.22" />
+              <strong id="valReverbWet">22%</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- AI Female Voice Studio (Edge Neural TTS) -->
+        <section class="panel tts-panel">
+          <div class="panel-head">
+            <h2>Voz IA Feminina (Gratuita)</h2>
+            <span class="mini-tag accent">Edge Neural PT-BR</span>
+          </div>
+
+          <div class="field-group">
+            <label for="selectTtsVoice">Escolha a Voz Feminina</label>
+            <select id="selectTtsVoice"></select>
+          </div>
+
+          <div class="field-group">
+            <label for="ttsText">Texto para Falar no Microfone</label>
+            <textarea id="ttsText" rows="3" maxlength="450" placeholder="Ex.: Ei, tem alguém batendo na sua porta? Vai lá ver..."></textarea>
+          </div>
+
+          <div class="quick-phrases">
+            <button type="button" class="chip" data-phrase="Oi gente, alguém aí ouviu essa batida na porta?">Porta?</button>
+            <button type="button" class="chip" data-phrase="Cuidado atrás de você! Olha as costas!">Costas!</button>
+            <button type="button" class="chip" data-phrase="Boa jogada! Esse clutch foi absurdo.">Clutch!</button>
+            <button type="button" class="chip" data-phrase="Eu juro que eu estou falando do seu lado esquerdo agora.">Lado Esq</button>
+          </div>
+
+          <div class="tts-controls">
+            <div class="slider-row">
+              <span>Velocidade</span>
+              <input type="range" id="rangeTtsRate" min="-35" max="50" step="5" value="0" />
+              <strong id="valTtsRate">0%</strong>
+            </div>
+            <div class="slider-row">
+              <span>Tom (Pitch)</span>
+              <input type="range" id="rangeTtsPitch" min="-20" max="30" step="2" value="0" />
+              <strong id="valTtsPitch">0 Hz</strong>
+            </div>
+            <div class="field-group inline-field">
+              <label for="selectTtsSpatial">Efeito na Fala</label>
+              <select id="selectTtsSpatial">
+                <option value="normal">Normal (Centro)</option>
+                <option value="orbit">Órbita 8D 360°</option>
+                <option value="pingpong">Esq ↔ Dir</option>
+                <option value="left">Só Ouvido Esquerdo</option>
+                <option value="right">Só Ouvido Direito</option>
+                <option value="door">Atrás da Porta (Valorant)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tts-actions">
+            <button id="btnTtsSpeak" class="btn btn-primary">▶ Falar Agora</button>
+            <button id="btnTtsSavePad" class="btn btn-secondary">+ Salvar Botão</button>
+          </div>
+        </section>
+
+        <!-- Compact RVC + Valorant/Discord Setup Guide -->
+        <section class="panel info-panel">
+          <details>
+            <summary>Guia Rápido: RVC (RTX 3050) + Discord/Valorant</summary>
+            <div class="guide-body">
+              <p><strong>Cadeia de Áudio (Voz em Tempo Real + Soundpad):</strong></p>
+              <ol>
+                <li>No <strong>W-Okada RVC</strong> (CUDA RTX 3050): Entrada = <em>Seu Mic</em>, Saída = <em>VoiceMeeter Input</em> (ou <em>VB-Cable</em>).</li>
+                <li>Aqui no <strong>VoxPad 8D</strong>: Entrada Mic = saída do RVC (marque <em>Passar para Saída</em>) e Saída Microfone Virtual = canal virtual que vai pro jogo/call.</li>
+                <li>No <strong>Discord</strong>: desative <em>Krisp / Supressão de Ruído</em>, <em>Cancelamento de Eco</em> e <em>Controle Automático de Ganho</em>.</li>
+                <li>No <strong>Valorant</strong>: selecione a saída virtual em <em>Áudio → Chat de Voz</em>. Use o preset <strong>Toc-Toc Porta (Valorant)</strong> para enganar até no chat mono.</li>
+              </ol>
+              <p class="guide-note">Veja o <code>README.md</code> completo para links e configuração detalhada.</p>
+            </div>
+          </details>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Upload New Audio Modal -->
+  <div id="uploadModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h3 id="uploadModalTitle">Adicionar Áudio ao Soundpad</h3>
+        <button id="btnCloseUploadModal" class="btn-icon" aria-label="Fechar">✕</button>
+      </div>
+      <form id="uploadPadForm" class="modal-body">
+        <label class="file-picker-box" id="modalFileDrop">
+          <input type="file" id="uploadFileInput" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac,.opus,.webm" hidden />
+          <span class="file-picker-title" id="uploadFileLabel">Clique para escolher um arquivo (.mp3, .wav, .ogg, .m4a...) ou arraste aqui</span>
+          <span class="file-picker-sub">Máx. 25 MB • Suporta MP3, WAV, OGG, M4A, AAC, OPUS, WEBM e FLAC</span>
+        </label>
+
+        <div id="uploadPreviewWrap" class="audio-preview-wrap hidden">
+          <audio id="uploadAudioPreview" controls preload="metadata"></audio>
+        </div>
+
+        <div class="field-group">
+          <label for="uploadPadName">Nome do Botão</label>
+          <input type="text" id="uploadPadName" maxlength="48" placeholder="Ex.: Risada do Esquilo" required />
+        </div>
+
+        <div class="two-col">
+          <div class="field-group">
+            <label for="uploadPadCategory">Categoria</label>
+            <input type="text" id="uploadPadCategory" list="categorySuggestions" maxlength="24" value="Custom" required />
+            <datalist id="categorySuggestions">
+              <option value="Custom"></option>
+              <option value="Meme"></option>
+              <option value="8D Troll"></option>
+              <option value="Valorant"></option>
+              <option value="Discord"></option>
+              <option value="Música"></option>
+            </datalist>
+          </div>
+          <div class="field-group">
+            <label for="uploadPadColor">Cor do Botão</label>
+            <input type="color" id="uploadPadColor" value="#8b5cf6" />
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="field-group">
+            <label for="uploadPadHotkey">Atalho Global (opcional)</label>
+            <input type="text" id="uploadPadHotkey" placeholder="Ex.: Ctrl+Alt+Numpad7" />
+          </div>
+          <div class="field-group">
+            <label for="uploadPadSpatial">Efeito Espacial 8D</label>
+            <select id="uploadPadSpatial">
+              <option value="normal">Normal (Original)</option>
+              <option value="orbit">Órbita 8D 360°</option>
+              <option value="pingpong">Esq ↔ Dir (Ping-Pong)</option>
+              <option value="left">Só Ouvido Esquerdo</option>
+              <option value="right">Só Ouvido Direito</option>
+              <option value="door">Atrás da Porta (Valorant)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="slider-row">
+          <span>Volume</span>
+          <input type="range" id="uploadPadVolume" min="0.1" max="1.8" step="0.05" value="1" />
+          <strong id="valUploadVolume">100%</strong>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btnCancelUpload" class="btn btn-ghost">Cancelar</button>
+          <button type="submit" id="btnSubmitUpload" class="btn btn-primary" disabled>+ Adicionar ao Soundpad</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit Pad Modal -->
+  <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="editModalTitle">Editar Botão</h3>
+        <button id="btnCloseModal" class="btn-icon" aria-label="Fechar">✕</button>
+      </div>
+      <form id="editPadForm" class="modal-body">
+        <input type="hidden" id="editPadId" />
+        <div class="field-group">
+          <label for="editPadName">Nome</label>
+          <input type="text" id="editPadName" maxlength="48" required />
+        </div>
+        <div class="two-col">
+          <div class="field-group">
+            <label for="editPadCategory">Categoria</label>
+            <input type="text" id="editPadCategory" maxlength="24" required />
+          </div>
+          <div class="field-group">
+            <label for="editPadColor">Cor</label>
+            <input type="color" id="editPadColor" />
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="field-group">
+            <label for="editPadHotkey">Atalho Global (Ex.: Ctrl+Alt+Numpad1)</label>
+            <input type="text" id="editPadHotkey" placeholder="Ctrl+Alt+Numpad1" />
+          </div>
+          <div class="field-group">
+            <label for="editPadSpatial">Modo Espacial Padrão</label>
+            <select id="editPadSpatial">
+              <option value="normal">Normal</option>
+              <option value="orbit">Órbita 8D 360°</option>
+              <option value="pingpong">Esq ↔ Dir</option>
+              <option value="left">Só Esquerda</option>
+              <option value="right">Só Direita</option>
+              <option value="door">Porta (Valorant)</option>
+            </select>
+          </div>
+        </div>
+        <div class="slider-row">
+          <span>Volume do Pad</span>
+          <input type="range" id="editPadVolume" min="0.1" max="1.8" step="0.05" value="1" />
+          <strong id="valEditVolume">100%</strong>
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnDeletePad" class="btn btn-danger-outline">Excluir</button>
+          <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
