@@ -8,6 +8,12 @@ echo    VOXPAD 3.0 - Abrindo Aplicativo Desktop
 echo ==================================================
 echo.
 
+if exist "node_modules\electron\dist\electron.exe" (
+    set "ELECTRON_RUN_AS_NODE="
+    start "" /D "%~dp0" "node_modules\electron\dist\electron.exe" .
+    exit /b 0
+)
+
 if exist "dist\VoxPad-3.0.0-Portable.exe" (
     start "" "dist\VoxPad-3.0.0-Portable.exe"
     exit /b 0
