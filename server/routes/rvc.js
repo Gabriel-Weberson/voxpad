@@ -78,7 +78,7 @@ export function createRvcRouter({ rvcBridge, pickFolder }) {
       const idxFile = req.files?.index?.[0];
       try {
         if (!pthFile) {
-          return res.status(400).json({ error: 'Selecione um arquivo .pth de voz feminina.' });
+          return res.status(400).json({ error: 'Selecione um arquivo .pth de modelo de voz.' });
         }
         const status = await rvcBridge.uploadModel({
           pthPath: pthFile.path,

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoxPad v3.0 — Soundpad & Voz IA Feminina</title>
+  <title>VoxPad v3.0 — Soundpad & Voz IA</title>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
@@ -25,7 +25,7 @@
           </div>
           <div>
             <h1>VOXPAD <span class="ver-badge">v3.0</span></h1>
-            <p class="subtitle">Soundpad & Voz IA Feminina</p>
+            <p class="subtitle">Soundpad 8D & Voz IA</p>
           </div>
         </div>
       </div>
@@ -35,7 +35,7 @@
           🎵 Soundpad
         </button>
         <button id="navTabVoice" class="nav-tab" data-view="voice" role="tab" aria-selected="false">
-          👩 Voz IA (Ao Vivo)
+          ✨ Voz IA (Ao Vivo)
           <span id="navVoiceDot" class="nav-dot dot-off"></span>
         </button>
       </nav>
@@ -55,7 +55,7 @@
           <div class="tabs-row" id="categoryTabs"></div>
 
           <div class="deck-actions">
-            <button id="btnDeckMonitorToggle" class="toggle-pill pill-off" title="Padrão OFF (você não ouve os efeitos no fone, mas eles continuam indo pro Discord/Valorant). Ligue se quiser ouvir.">
+            <button id="btnDeckMonitorToggle" class="toggle-pill pill-off" title="Padrão OFF (você não ouve os efeitos no fone, mas eles continuam saindo em calls e jogos). Ligue se quiser ouvir.">
               <span class="pill-dot"></span>
               <span id="deckMonitorLabel">🔇 Ouvir Efeitos: OFF</span>
             </button>
@@ -77,19 +77,19 @@
       </section>
     </main>
 
-    <!-- VIEW 2: UNIFIED REAL-TIME AI FEMALE VOICE (RVC) -->
+    <!-- VIEW 2: UNIFIED REAL-TIME AI VOICE (RVC / BEATRICE) -->
     <main id="viewVoice" class="workspace-view">
       <!-- Top Hero Control Card -->
       <section class="panel voice-hero" id="rvcHeroCard">
         <div class="voice-hero-left">
-          <div class="voice-avatar" id="rvcHeroAvatar">👩</div>
+          <div class="voice-avatar" id="rvcHeroAvatar">🎙️</div>
           <div>
             <div class="voice-title-row">
-              <h2>Voz Feminina em Tempo Real</h2>
+              <h2>Voz IA em Tempo Real</h2>
               <span id="rvcEngineBadge" class="state-badge state-neutral">MOTOR DESLIGADO</span>
             </div>
             <p id="rvcHeroSub" class="panel-sub">
-              Transforme sua voz ao vivo usando sua GPU NVIDIA. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz no Discord/Valorant.
+              Transforme sua voz ao vivo usando sua GPU (CUDA / DirectML) ou CPU. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz nas calls e jogos.
             </p>
           </div>
         </div>
@@ -105,9 +105,9 @@
       <section id="rvcOfflineCard" class="panel rvc-setup-card">
         <div class="rvc-setup-content">
           <div>
-            <h3>Conectar Motor de Voz IA (RTX 3050)</h3>
+            <h3>Conectar Motor de Voz IA (GPU / CPU)</h3>
             <p class="panel-sub">
-              Selecione 1 única vez a pasta onde você extraiu o motor (<code>MMVCServerSIO.exe</code>). Depois disso, o VoxPad inicia e fecha o motor automaticamente em segundo plano — sem abrir janelas extras.
+              Baixe o <strong>W-Okada Voice Changer</strong> (versão <em>CUDA</em> para placas NVIDIA ou <em>DirectML</em> para AMD/Intel), extraia e selecione 1 única vez a pasta onde está o <code>MMVCServerSIO.exe</code>. Depois disso, o VoxPad inicia e encerra o motor automaticamente em segundo plano.
             </p>
             <div class="rvc-path-box">
               <span>Pasta configurada:</span>
@@ -136,7 +136,7 @@
         <section class="panel">
           <div class="panel-head">
             <div>
-              <h2>Escolha a Voz Feminina</h2>
+              <h2>Modelos de Voz</h2>
               <p class="panel-sub">Clique em um modelo para trocar sua voz na hora.</p>
             </div>
             <button id="btnOpenRvcUpload" class="btn btn-accent btn-sm">+ Adicionar Modelo (.pth)</button>
@@ -159,10 +159,11 @@
             </div>
             <input type="range" id="rangeRvcTune" min="-12" max="20" step="1" value="10" />
             <div class="quick-chips">
-              <button type="button" class="chip rvc-tune-preset" data-tune="8">+8 Suave</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="-12">-12 Grave</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="0">0 Original</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="6">+6 Suave</button>
               <button type="button" class="chip rvc-tune-preset" data-tune="10">+10 Natural</button>
-              <button type="button" class="chip rvc-tune-preset" data-tune="12">+12 Feminina</button>
-              <button type="button" class="chip rvc-tune-preset" data-tune="14">+14 Aguda</button>
+              <button type="button" class="chip rvc-tune-preset" data-tune="12">+12 Aguda</button>
             </div>
           </div>
 
@@ -207,8 +208,8 @@
 
           <div class="sub-toggle-row">
             <div>
-              <strong>Ouvir minha voz feminina (Teste)</strong>
-              <p>Ligue para testar no seu fone; desligue antes da partida</p>
+              <strong>Ouvir minha voz convertida (Teste)</strong>
+              <p>Ligue para testar no seu fone; desligue antes de entrar em call ou jogo</p>
             </div>
             <button id="btnRvcMonitorToggle" class="switch-btn off" aria-pressed="false">
               <span class="switch-thumb"></span>
@@ -218,6 +219,10 @@
 
           <div class="rvc-devices-box">
             <div class="field-group">
+              <label for="selectRvcGpu">Processador (GPU / CPU)</label>
+              <select id="selectRvcGpu"></select>
+            </div>
+            <div class="field-group">
               <label for="selectRvcInput">Seu Microfone</label>
               <select id="selectRvcInput"></select>
             </div>
@@ -226,14 +231,14 @@
               <select id="selectRvcMonitorDevice"></select>
             </div>
             <div class="field-group">
-              <label for="selectRvcOutput">Saída p/ Discord & Valorant</label>
+              <label for="selectRvcOutput">Saída p/ Calls & Jogos</label>
               <select id="selectRvcOutput"></select>
             </div>
           </div>
 
           <div class="rvc-footer-actions">
             <button id="btnRvcApplyDevices" class="btn btn-secondary btn-sm">Salvar Dispositivos</button>
-            <button id="btnRvcStopEngine" class="btn btn-danger-outline btn-sm">Desligar Motor GPU</button>
+            <button id="btnRvcStopEngine" class="btn btn-danger-outline btn-sm">Desligar Motor IA</button>
           </div>
         </section>
       </div>
@@ -242,9 +247,9 @@
     <!-- PERSISTENT BOTTOM CONTROL DOCK -->
     <footer class="control-dock">
       <div class="dock-left">
-        <button id="btnDockRvc" class="dock-toggle off" title="Ativar/desativar Voz Feminina em tempo real (desliga mic normal automaticamente)">
+        <button id="btnDockRvc" class="dock-toggle off" title="Ativar/desativar Voz IA em tempo real (desliga mic normal automaticamente)">
           <span class="dock-indicator"></span>
-          <span id="dockRvcLabel">👩 VOZ IA: OFF</span>
+          <span id="dockRvcLabel">✨ VOZ IA: OFF</span>
         </button>
 
         <button id="btnDockMic" class="dock-toggle off" title="Ativar/desativar seu microfone normal no cabo virtual (desliga Voz IA automaticamente)">
@@ -311,7 +316,7 @@
 
         <div class="drawer-card" id="cardVirtualRoute">
           <div class="drawer-card-row">
-            <strong>Saída p/ Discord & Valorant</strong>
+            <strong>Saída p/ Calls & Jogos</strong>
             <span id="virtualStatusBadge" class="state-badge state-warn">SEM CABO</span>
           </div>
           <select id="selectVirtualOut"></select>
@@ -377,10 +382,10 @@
         </div>
 
         <div class="drawer-card mini-checklist">
-          <strong>Checklist Rápido Discord & Valorant</strong>
+          <strong>Checklist Rápido (Discord, Jogos & OBS)</strong>
           <ul>
             <li><strong>Discord:</strong> Entrada = <code>CABLE Output</code>. Desative <em>Krisp / Supressão de Ruído</em>, <em>Cancelamento de Eco</em> e <em>Controle Automático de Ganho</em>.</li>
-            <li><strong>Valorant:</strong> Entrada = <code>CABLE Output</code> | Saída = seu Fone USB. Teste com <em>Teste de loopback</em>.</li>
+            <li><strong>Jogos & OBS:</strong> Microfone/Entrada = <code>CABLE Output</code> | Saída = seu Fone / Alto-falante (nunca coloque <code>CABLE</code> na saída).</li>
           </ul>
         </div>
       </section>
@@ -427,7 +432,7 @@
       <!-- Drawer Tab 3: Text-to-Speech (Optional Studio) -->
       <section class="drawer-pane" data-dpane="tts">
         <div class="drawer-section-head">
-          <h3>Voz Feminina por Texto</h3>
+          <h3>Voz IA por Texto (TTS)</h3>
           <span class="state-badge state-cyan">6 VOZES HD</span>
         </div>
         <p class="status-helper">Digite uma frase para a IA falar agora ou salve como botão fixo no Soundpad.</p>
@@ -488,7 +493,7 @@
           <div class="drawer-card-row">
             <div>
               <strong>Atalhos Globais no Windows</strong>
-              <p class="card-sub">Dispare sons dentro do Valorant (<code>Ctrl+Alt+Num1..9</code> e <code>Num0</code> para parar)</p>
+              <p class="card-sub">Dispare sons dentro de qualquer jogo ou app (<code>Ctrl+Alt+Num1..9</code> e <code>Num0</code> para parar)</p>
             </div>
             <button id="btnHotkeysToggle" class="switch-btn on" aria-pressed="true">
               <span class="switch-thumb"></span>
@@ -581,7 +586,7 @@
               <option value="pingpong">🎧 Esq ↔ Dir</option>
               <option value="left">◀ Só Esquerda</option>
               <option value="right">▶ Só Direita</option>
-              <option value="door">🚪 Porta (Valorant)</option>
+              <option value="door">🚪 Atrás da Porta</option>
             </select>
           </div>
         </div>

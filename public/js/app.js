@@ -20,7 +20,7 @@ const SPATIAL_DESCRIPTIONS = {
   pingpong: 'ATIVO EM TUDO: O som alterna entre o ouvido esquerdo e direito.',
   left: 'ATIVO EM TUDO: O som sai 100% no ouvido esquerdo.',
   right: 'ATIVO EM TUDO: O som sai 100% no ouvido direito.',
-  door: 'ATIVO EM TUDO: Filtro abafado de porta de quarto (Valorant mono).',
+  door: 'ATIVO EM TUDO: Filtro abafado simulando som atrás da porta.',
   manual: 'ATIVO EM TUDO: Arraste o ponto no radar para mover o som.'
 };
 
@@ -106,6 +106,7 @@ const el = {
   rvcTuneVal: document.getElementById('rvcTuneVal'),
   rvcQualityPresets: document.getElementById('rvcQualityPresets'),
   btnRvcMonitorToggle: document.getElementById('btnRvcMonitorToggle'),
+  selectRvcGpu: document.getElementById('selectRvcGpu'),
   selectRvcInput: document.getElementById('selectRvcInput'),
   selectRvcOutput: document.getElementById('selectRvcOutput'),
   selectRvcMonitorDevice: document.getElementById('selectRvcMonitorDevice'),
@@ -371,7 +372,7 @@ function syncVirtualCableUI() {
     el.cardVirtualRoute.classList.remove('card-active');
     el.cardVirtualRoute.classList.add('card-warn');
     el.virtualCableWarningText.innerHTML = rawVal
-      ? 'Você escolheu um fone comum. Para sair no <strong>Valorant/Discord</strong>, selecione <code>CABLE Input</code>.'
+      ? 'Você escolheu um fone comum. Para sair em <strong>Calls e Jogos</strong>, selecione <code>CABLE Input</code>.'
       : 'Instale o <strong>VB-Cable</strong> gratuito, reinicie o PC e selecione <code>CABLE Input</code>.';
     el.virtualCableWarning.classList.remove('hidden');
     el.btnDockVirtualStatus.className = 'dock-status warn';
@@ -405,7 +406,7 @@ function renderRvcUI() {
   // Nav dot & Bottom Dock button
   el.navVoiceDot.className = `nav-dot ${isLive ? 'dot-on' : connected ? 'dot-ready' : 'dot-off'}`;
   el.btnDockRvc.className = `dock-toggle ${isLive ? 'on' : 'off'}`;
-  el.dockRvcLabel.textContent = isLive ? '👩 VOZ IA: ON' : starting ? '👩 VOZ IA: INICIANDO...' : '👩 VOZ IA: OFF';
+  el.dockRvcLabel.textContent = isLive ? '✨ VOZ IA: ON' : starting ? '✨ VOZ IA: INICIANDO...' : '✨ VOZ IA: OFF';
 
   // Hero card
   el.rvcHeroCard.classList.toggle('voice-live', isLive);
@@ -428,7 +429,7 @@ function renderRvcUI() {
     el.btnRvcMasterToggle.className = 'btn btn-voice-big off';
     el.btnRvcMasterToggle.textContent = 'Carregando IA...';
     if (state.rvc.lastLog) {
-      el.rvcHeroSub.textContent = `Carregando GPU em segundo plano: ${state.rvc.lastLog}`;
+      el.rvcHeroSub.textContent = `Carregando motor em segundo plano: ${state.rvc.lastLog}`;
     }
   } else {
     el.rvcEngineBadge.className = 'state-badge state-neutral';
@@ -439,7 +440,7 @@ function renderRvcUI() {
     if (state.rvc.lastError) {
       el.rvcHeroSub.textContent = `Aviso: ${state.rvc.lastError}`;
     } else {
-      el.rvcHeroSub.textContent = 'Transforme sua voz ao vivo usando sua GPU NVIDIA. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz no Discord/Valorant.';
+      el.rvcHeroSub.textContent = 'Transforme sua voz ao vivo usando sua GPU (CUDA / DirectML) ou CPU. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz nas calls e jogos.';
     }
   }
 
@@ -447,7 +448,7 @@ function renderRvcUI() {
   el.rvcOfflineCard.classList.toggle('hidden', connected);
   el.rvcActiveWorkspace.classList.toggle('hidden', !connected);
   el.btnRvcStartEngine.disabled = starting;
-  el.btnRvcStartEngine.textContent = starting ? 'Iniciando motor GPU...' : '⚡ Iniciar Motor em Segundo Plano';
+  el.btnRvcStartEngine.textContent = starting ? 'Iniciando motor IA...' : '⚡ Iniciar Motor em Segundo Plano';
 
   const tail = Array.isArray(state.rvc.logTail) ? state.rvc.logTail : [];
   if (!connected && tail.length > 0) {
@@ -459,9 +460,33 @@ function renderRvcUI() {
 
   if (!connected || !info) return;
 
-  // GPU Badge
-  const activeGpu = info.gpus.find((g) => g.id === info.gpu) || info.gpus[0];
-  el.rvcGpuLabel.textContent = activeGpu ? activeGpu.name.replace(/NVIDIA GeForce /i, '').slice(0, 24) : 'GPU';
+  // GPU Badge & Dynamic GPU/CPU Selector
+  const activeGpu = info.gpus.find((g) => g.id === info.gpu);
+  el.rvcGpuLabel.textContent = info.gpu < 0
+    ? 'CPU'
+    : activeGpu
+      ? activeGpu.name.replace(/NVIDIA GeForce /i, '').replace(/AMD Radeon /i, '').slice(0, 24)
+      : 'GPU';
+
+  if (el.selectRvcGpu) {
+    const gpuSig = info.gpus.map((g) => `${g.id}:${g.name}`).join('|');
+    if (el.selectRvcGpu.dataset.sig !== gpuSig) {
+      el.selectRvcGpu.innerHTML = '';
+      for (const g of info.gpus) {
+        const opt = document.createElement('option');
+        opt.value = String(g.id);
+        const vramGb = g.memory ? ` (${(g.memory / (1024 ** 3)).toFixed(0)} GB)` : '';
+        opt.textContent = `GPU ${g.id} — ${g.name}${vramGb}`;
+        el.selectRvcGpu.appendChild(opt);
+      }
+      const cpuOpt = document.createElement('option');
+      cpuOpt.value = '-1';
+      cpuOpt.textContent = 'CPU (Sem GPU dedicada)';
+      el.selectRvcGpu.appendChild(cpuOpt);
+      el.selectRvcGpu.dataset.sig = gpuSig;
+    }
+    el.selectRvcGpu.value = String(info.gpu ?? (info.gpus[0]?.id ?? -1));
+  }
 
   // Pitch slider (RVC) vs Speaker/Pitch selector (Beatrice-JVS)
   const isBeatrice = info.activeVoiceChangerType === 'Beatrice' || info.supportsPitchSlider === false;
@@ -518,10 +543,11 @@ function renderRvcUI() {
       card.type = 'button';
       const isSelected = String(slot.slotIndex) === String(info.modelSlotIndex);
       card.className = `model-card ${isSelected ? 'active' : ''}`;
+      const icon = slot.voiceChangerType === 'Beatrice' ? '🗣️' : /\.onnx$/i.test(slot.modelFile || '') ? '⚡' : '🎙️';
       card.innerHTML = `
         <div class="model-card-top">
           <span class="state-badge ${isSelected ? 'state-ok' : 'state-neutral'}">${isSelected ? 'ATIVA' : `Slot ${slot.slotIndex}`}</span>
-          <span>👩</span>
+          <span>${icon}</span>
         </div>
         <div class="model-name">${escapeHtml(slot.name || slot.modelFile.replace(/\.pth$/i, ''))}</div>
         <div class="model-sub">${escapeHtml(slot.voiceChangerType || 'RVC')}</div>
@@ -669,9 +695,9 @@ async function toggleRvcVoiceLive() {
       if (inId >= 0) patch.serverInputDeviceId = inId;
       if (outId >= 0) patch.serverOutputDeviceId = outId;
 
-      await applyRvcSettings(patch, '👩 Voz Feminina IA ATIVADA (Mic normal silenciado automaticamente)!');
+      await applyRvcSettings(patch, '✨ Voz IA ATIVADA (Mic normal silenciado automaticamente)!');
     } else {
-      await applyRvcSettings({ serverMonitorDeviceId: -1, serverAudioStated: 0 }, 'Voz Feminina IA desativada.');
+      await applyRvcSettings({ serverMonitorDeviceId: -1, serverAudioStated: 0 }, 'Voz IA desativada.');
     }
   } catch (err) {
     showToast(err.message);
@@ -1516,7 +1542,13 @@ el.btnRvcRefreshStatus.addEventListener('click', () => refreshRvcStatus().then((
 el.btnRvcStopEngine.addEventListener('click', async () => {
   await fetch('/api/rvc/engine/stop', { method: 'POST' });
   await refreshRvcStatus();
-  showToast('Motor GPU RVC desligado.');
+  showToast('Motor de Voz IA desligado.');
+});
+
+el.selectRvcGpu?.addEventListener('change', () => {
+  const gpuId = Number(el.selectRvcGpu.value);
+  const label = el.selectRvcGpu.options[el.selectRvcGpu.selectedIndex]?.textContent || `GPU ${gpuId}`;
+  applyRvcSettings({ gpu: gpuId }, `Processador alterado para: ${label}`).catch((e) => showToast(e.message));
 });
 
 let tuneDebounce = null;
@@ -1531,8 +1563,8 @@ document.querySelectorAll('.rvc-tune-preset').forEach((btn) => {
   btn.addEventListener('click', () => {
     const v = Number(btn.dataset.tune);
     el.rangeRvcTune.value = String(v);
-    el.rvcTuneVal.textContent = `+${v}`;
-    applyRvcSettings({ tran: v }, `Tom ajustado para +${v}`).catch((e) => showToast(e.message));
+    el.rvcTuneVal.textContent = `${v > 0 ? '+' : ''}${v}`;
+    applyRvcSettings({ tran: v }, `Tom ajustado para ${v > 0 ? '+' : ''}${v}`).catch((e) => showToast(e.message));
   });
 });
 
@@ -1597,9 +1629,9 @@ el.btnRvcMonitorToggle.addEventListener('click', async () => {
       if (inId >= 0) patch.serverInputDeviceId = inId;
       if (outId >= 0) patch.serverOutputDeviceId = outId;
 
-      await applyRvcSettings(patch, '🎧 Teste LIGADO — fale no microfone para ouvir sua voz feminina no fone!');
+      await applyRvcSettings(patch, '🎧 Teste LIGADO — fale no microfone para ouvir sua voz convertida no fone!');
     } else {
-      await applyRvcSettings({ serverMonitorDeviceId: -1 }, 'Teste no fone DESLIGADO (sua voz continua indo pro Discord/Valorant).');
+      await applyRvcSettings({ serverMonitorDeviceId: -1 }, 'Teste no fone DESLIGADO (sua voz continua saindo em calls e jogos).');
     }
   } catch (err) {
     showToast(err.message);
