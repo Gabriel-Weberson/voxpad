@@ -10,6 +10,7 @@ import { createTtsRouter } from './routes/tts.js';
 import { createRvcRouter } from './routes/rvc.js';
 import { getSystemDiagnostics } from './services/diagnostics.js';
 import { RvcBridge } from './services/rvc-bridge.js';
+import { applyUpdate, checkForUpdates } from './services/updater.js';
 import { launchOfficialVbCableInstaller } from './services/vbcable-installer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -141,6 +142,35 @@ export async function startVoxPadServer({
       res.json(diag);
     } catch (err) {
       res.status(500).json({ error: err.message || 'Falha ao executar diagnóstico do sistema.' });
+    }
+  });
+
+  app.get('/api/system/updates/check', async (_req, res) => {
+    try {
+      const result = await checkForUpdates({
+        isPackaged: typeof systemHooks?.isPackaged === 'function' ? systemHooks.isPackaged() : false,
+        portableExePath:
+          typeof systemHooks?.getPortableExePath === 'function' ? systemHooks.getPortableExePath() : ''
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(502).json({ error: err.message || 'Falha ao verificar atualizações no GitHub.' });
+    }
+  });
+
+  app.post('/api/system/updates/apply', async (_req, res) => {
+    try {
+      const result = await applyUpdate({
+        isPackaged: typeof systemHooks?.isPackaged === 'function' ? systemHooks.isPackaged() : false,
+        portableExePath:
+          typeof systemHooks?.getPortableExePath === 'function' ? systemHooks.getPortableExePath() : '',
+        onQuitForUpdate: systemHooks?.quitForUpdate || null,
+        onRelaunchApp: systemHooks?.relaunchApp || null,
+        openExternalUrl: systemHooks?.openExternalUrl || null
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err.message || 'Falha ao aplicar atualização.' });
     }
   });
 

@@ -9,6 +9,7 @@ import {
   resolveRvcExecutable,
   resolveSafeF0Detector
 } from '../server/services/rvc-bridge.js';
+import { checkForUpdates, compareSemver } from '../server/services/updater.js';
 
 function createSilentWavBuffer(durationSec = 0.2, sampleRate = 48000) {
   const numSamples = Math.floor(durationSec * sampleRate);
@@ -263,5 +264,63 @@ describe('RVC Bridge Self-Healing & Executable Resolution', () => {
     fs.writeFileSync(ptPath, validZip);
     assert.equal(isValidPyTorchZip(ptPath), true);
     assert.equal(resolveSafeF0Detector(nested, 'rmvpe'), 'rmvpe');
+  });
+});
+
+describe('GitHub Update Checker', () => {
+  it('compares SemVer strings accurately', () => {
+    assert.equal(compareSemver('3.1.0', '3.0.0'), 1);
+    assert.equal(compareSemver('v3.0.0', '3.0.0'), 0);
+    assert.equal(compareSemver('2.9.9', '3.0.0'), -1);
+    assert.equal(compareSemver('3.0.10', '3.0.2'), 1);
+  });
+
+  it('reports no update needed when GitHub Release matches current version', async () => {
+    const mockFetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'v3.0.0',
+        html_url: 'https://github.com/Gabriel-Weberson/voxpad/releases/tag/v3.0.0',
+        assets: []
+      })
+    });
+    const res = await checkForUpdates({
+      fetchImpl: mockFetch,
+      currentVersionOverride: '3.0.0',
+      isPackaged: true,
+      portableExePath: 'C:\\Apps\\VoxPad-3.0.0-Portable.exe'
+    });
+    assert.equal(res.updateAvailable, false);
+    assert.match(res.message, /não é necessário atualizar/i);
+  });
+
+  it('detects newer GitHub Release with Portable EXE asset', async () => {
+    const mockFetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        tag_name: 'v3.1.0',
+        html_url: 'https://github.com/Gabriel-Weberson/voxpad/releases/tag/v3.1.0',
+        body: 'Novidades da 3.1.0',
+        assets: [
+          {
+            name: 'VoxPad-3.1.0-Portable.exe',
+            size: 85000000,
+            browser_download_url: 'https://github.com/Gabriel-Weberson/voxpad/releases/download/v3.1.0/VoxPad-3.1.0-Portable.exe'
+          }
+        ]
+      })
+    });
+    const res = await checkForUpdates({
+      fetchImpl: mockFetch,
+      currentVersionOverride: '3.0.0',
+      isPackaged: true,
+      portableExePath: 'C:\\Apps\\VoxPad-3.0.0-Portable.exe'
+    });
+    assert.equal(res.updateAvailable, true);
+    assert.equal(res.canAutoApply, true);
+    assert.equal(res.latestVersion, '3.1.0');
+    assert.equal(res.assetName, 'VoxPad-3.1.0-Portable.exe');
   });
 });

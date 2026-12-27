@@ -191,6 +191,9 @@ const el = {
   btnSysRefreshDiag: document.getElementById('btnSysRefreshDiag'),
   sysDiagList: document.getElementById('sysDiagList'),
   rvcDiagBanner: document.getElementById('rvcDiagBanner'),
+  sysUpdateBadge: document.getElementById('sysUpdateBadge'),
+  sysUpdateStatus: document.getElementById('sysUpdateStatus'),
+  btnSysCheckUpdate: document.getElementById('btnSysCheckUpdate'),
   btnRestorePresets: document.getElementById('btnRestorePresets'),
 
   // Bottom Control Dock
@@ -2447,6 +2450,112 @@ el.btnSysRefreshDiag?.addEventListener('click', async () => {
   await loadSystemDiagnostics({ forceRefresh: true });
   el.btnSysRefreshDiag.disabled = false;
   showToast('Diagnóstico do ambiente atualizado.');
+});
+
+// GitHub Update Checker & Self-Updater
+let pendingUpdateInfo = null;
+let updateActionBusy = false;
+
+function resetUpdateButtonToCheck() {
+  pendingUpdateInfo = null;
+  if (!el.btnSysCheckUpdate) return;
+  el.btnSysCheckUpdate.disabled = false;
+  el.btnSysCheckUpdate.className = 'btn btn-secondary btn-sm btn-full';
+  el.btnSysCheckUpdate.textContent = '🔄 Verificar Atualizações';
+}
+
+el.btnSysCheckUpdate?.addEventListener('click', async () => {
+  if (updateActionBusy) return;
+  updateActionBusy = true;
+
+  // Step 2: Apply available update
+  if (pendingUpdateInfo?.updateAvailable) {
+    el.btnSysCheckUpdate.disabled = true;
+    el.btnSysCheckUpdate.textContent = '⬇ Baixando e atualizando...';
+    if (el.sysUpdateStatus) {
+      el.sysUpdateStatus.textContent = 'Baixando a nova versão do GitHub. Aguarde...';
+    }
+    try {
+      const res = await fetch('/api/system/updates/apply', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Falha ao aplicar atualização.');
+
+      if (el.sysUpdateStatus) el.sysUpdateStatus.textContent = data.message || 'Atualização concluída!';
+      showToast(data.message || 'Atualização aplicada!');
+
+      if (data.restarting) {
+        el.btnSysCheckUpdate.textContent = '🔄 Reiniciando VoxPad...';
+        if (el.sysUpdateBadge) {
+          el.sysUpdateBadge.className = 'state-badge state-ok';
+          el.sysUpdateBadge.textContent = 'ATUALIZANDO';
+        }
+        return; // Keep disabled while app restarts
+      }
+      resetUpdateButtonToCheck();
+    } catch (err) {
+      if (el.sysUpdateStatus) el.sysUpdateStatus.textContent = `Erro ao atualizar: ${err.message}`;
+      showToast(err.message);
+      el.btnSysCheckUpdate.disabled = false;
+      const verLabel = pendingUpdateInfo?.latestVersion ? ` (v${pendingUpdateInfo.latestVersion})` : '';
+      el.btnSysCheckUpdate.textContent = `⬇ Atualizar Agora${verLabel}`;
+    } finally {
+      updateActionBusy = false;
+    }
+    return;
+  }
+
+  // Step 1: Check GitHub for latest version
+  el.btnSysCheckUpdate.disabled = true;
+  el.btnSysCheckUpdate.textContent = 'Verificando no GitHub...';
+  if (el.sysUpdateStatus) {
+    el.sysUpdateStatus.textContent = 'Consultando a versão mais recente no GitHub...';
+  }
+  try {
+    const res = await fetch('/api/system/updates/check');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Falha ao verificar atualizações.');
+
+    if (data.updateAvailable) {
+      pendingUpdateInfo = data;
+      const verTag = data.latestVersion ? `v${data.latestVersion}` : 'nova versão';
+      if (el.sysUpdateBadge) {
+        el.sysUpdateBadge.className = 'state-badge state-cyan';
+        el.sysUpdateBadge.textContent = `NOVA ${verTag}`;
+      }
+      const notes = data.releaseNotes ? ` — ${data.releaseNotes.slice(0, 140)}` : '';
+      if (el.sysUpdateStatus) {
+        el.sysUpdateStatus.textContent = `${data.message}${notes}`;
+      }
+      el.btnSysCheckUpdate.disabled = false;
+      el.btnSysCheckUpdate.className = 'btn btn-primary btn-sm btn-full';
+      el.btnSysCheckUpdate.textContent = `⬇ Atualizar Agora (${verTag})`;
+      showToast(`Nova versão disponível: ${verTag}!`);
+    } else {
+      pendingUpdateInfo = null;
+      if (el.sysUpdateBadge) {
+        el.sysUpdateBadge.className = 'state-badge state-ok';
+        el.sysUpdateBadge.textContent = `ATUALIZADO (v${data.currentVersion})`;
+      }
+      if (el.sysUpdateStatus) {
+        el.sysUpdateStatus.textContent =
+          data.message || `Seu VoxPad já está na versão mais recente (v${data.currentVersion}). Não é necessário atualizar.`;
+      }
+      resetUpdateButtonToCheck();
+      showToast('Você já está na versão mais recente — não é necessário atualizar.');
+    }
+  } catch (err) {
+    if (el.sysUpdateBadge) {
+      el.sysUpdateBadge.className = 'state-badge state-warn';
+      el.sysUpdateBadge.textContent = 'INDISPONÍVEL';
+    }
+    if (el.sysUpdateStatus) {
+      el.sysUpdateStatus.textContent = err.message;
+    }
+    resetUpdateButtonToCheck();
+    showToast(err.message);
+  } finally {
+    updateActionBusy = false;
+  }
 });
 el.btnSysOpenAtLogin?.addEventListener('click', async () => {
   const next = el.btnSysOpenAtLogin.getAttribute('aria-pressed') !== 'true';

@@ -254,6 +254,22 @@ app.whenReady().then(async () => {
       },
       openDataFolder: async () => {
         await shell.openPath(userDataDir);
+      },
+      isPackaged: () => Boolean(app.isPackaged),
+      getPortableExePath: () => process.env.PORTABLE_EXECUTABLE_FILE || '',
+      openExternalUrl: async (url) => {
+        if (/^https?:\/\//i.test(String(url || ''))) {
+          await shell.openExternal(url);
+        }
+      },
+      quitForUpdate: () => {
+        isQuitting = true;
+        app.quit();
+      },
+      relaunchApp: () => {
+        isQuitting = true;
+        app.relaunch();
+        app.quit();
       }
     }
   });

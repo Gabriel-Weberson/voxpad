@@ -2,6 +2,10 @@
   "name": "voxpad",
   "version": "3.0.0",
   "author": "Gabriel Weberson <Gabrielweberson@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Gabriel-Weberson/voxpad.git"
+  },
   "description": "Soundpad virtual gratuito com motor de áudio espacial 8D (HRTF) e voz IA em tempo real (RVC/Beatrice + TTS) para Discord, jogos e OBS",
   "type": "module",
   "main": "electron/main.js",
