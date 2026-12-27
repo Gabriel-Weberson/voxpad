@@ -36,6 +36,12 @@ if not exist "node_modules\electron\dist\electron.exe" (
     node node_modules\electron\install.js
 )
 
+if exist "node_modules\electron\dist\electron.exe" (
+    set "ELECTRON_RUN_AS_NODE="
+    start "" /D "%~dp0" "node_modules\electron\dist\electron.exe" .
+    exit /b 0
+)
+
 echo [2/2] Iniciando janela do VoxPad...
 call npm start
 if %errorlevel% neq 0 (
@@ -43,5 +49,5 @@ if %errorlevel% neq 0 (
     echo [AVISO] Falha ao abrir via Electron. Abrindo em modo navegador local...
     start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:3480"
     node server/index.js
+    pause
 )
-pause

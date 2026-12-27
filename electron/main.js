@@ -226,17 +226,20 @@ app.whenReady().then(async () => {
     systemHooks: {
       getOpenAtLogin: () => {
         try {
-          return Boolean(app.getLoginItemSettings().openAtLogin);
+          const loginArgs = app.isPackaged ? ['--autostart'] : [path.resolve(__dirname, '..'), '--autostart'];
+          return Boolean(app.getLoginItemSettings({ path: process.execPath, args: loginArgs }).openAtLogin);
         } catch {
           return false;
         }
       },
       setOpenAtLogin: (enabled) => {
+        const loginArgs = app.isPackaged ? ['--autostart'] : [path.resolve(__dirname, '..'), '--autostart'];
         app.setLoginItemSettings({
           openAtLogin: Boolean(enabled),
-          args: ['--autostart']
+          path: process.execPath,
+          args: loginArgs
         });
-        return Boolean(app.getLoginItemSettings().openAtLogin);
+        return Boolean(app.getLoginItemSettings({ path: process.execPath, args: loginArgs }).openAtLogin);
       },
       openDataFolder: async () => {
         await shell.openPath(userDataDir);
