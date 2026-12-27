@@ -323,4 +323,32 @@ describe('GitHub Update Checker', () => {
     assert.equal(res.latestVersion, '3.1.0');
     assert.equal(res.assetName, 'VoxPad-3.1.0-Portable.exe');
   });
+
+  it('falls back cleanly to rate-limit-free CDN when GitHub API returns 403', async () => {
+    const mockFetch = async (url) => {
+      if (url.includes('api.github.com')) {
+        return { ok: false, status: 403, json: async () => ({ message: 'API rate limit exceeded' }) };
+      }
+      if (url.includes('/releases/latest')) {
+        return {
+          ok: false,
+          status: 302,
+          headers: new Headers({ location: 'https://github.com/Gabriel-Weberson/voxpad/releases' })
+        };
+      }
+      if (url.includes('raw.githubusercontent.com')) {
+        return { ok: true, status: 200, json: async () => ({ version: '3.0.0' }) };
+      }
+      throw new Error('Unexpected URL: ' + url);
+    };
+    const res = await checkForUpdates({
+      fetchImpl: mockFetch,
+      currentVersionOverride: '3.0.0',
+      isPackaged: true,
+      portableExePath: 'C:\\Apps\\VoxPad-3.0.0-Portable.exe'
+    });
+    assert.equal(res.updateAvailable, false);
+    assert.equal(res.source, 'branch');
+    assert.match(res.message, /não é necessário atualizar/i);
+  });
 });

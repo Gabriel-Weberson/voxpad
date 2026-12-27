@@ -114,6 +114,7 @@ export async function checkForUpdates({
     'User-Agent': `VoxPad/${currentVersion}`
   };
 
+  // 1) Try official GitHub Releases API first (rich metadata: assets + release notes)
   let releaseData = null;
   let releaseStatus = 0;
 
@@ -126,11 +127,10 @@ export async function checkForUpdates({
     if (res.ok) {
       releaseData = await res.json();
     }
-  } catch (err) {
+  } catch {
     throw new Error('Sem conexão com o GitHub. Verifique sua internet e tente novamente.');
   }
 
-  // 1) Official GitHub Release found
   if (releaseData && releaseData.tag_name) {
     const latestVersion = String(releaseData.tag_name).replace(/^v/i, '').trim();
     const cmp = compareSemver(latestVersion, currentVersion);
@@ -161,33 +161,74 @@ export async function checkForUpdates({
     };
   }
 
-  // 2) No Release published yet (404) — check main branch package.json & latest commit
+  // 2) Rate-limit-free GitHub web redirect fallback (/releases/latest -> /releases/tag/vX.Y.Z)
+  // Avoids HTTP 403 API rate limits common on Brazilian ISP CGNAT IPs!
+  try {
+    const webRel = await fetchImpl(`${repoUrl}/releases/latest`, {
+      redirect: 'manual',
+      headers: { 'User-Agent': `VoxPad/${currentVersion}` },
+      signal: AbortSignal.timeout(10000)
+    });
+    const loc = webRel.headers?.get?.('location') || '';
+    const tagMatch = loc.match(/\/releases\/tag\/([^/?#]+)/i);
+    if (tagMatch) {
+      const rawTag = decodeURIComponent(tagMatch[1]);
+      const latestVersion = rawTag.replace(/^v/i, '').trim();
+      const updateAvailable = compareSemver(latestVersion, currentVersion) > 0;
+      const expectedAsset = `VoxPad-${latestVersion}-Portable.exe`;
+      const expectedUrl = `${repoUrl}/releases/download/${encodeURIComponent(rawTag)}/${expectedAsset}`;
+
+      return {
+        ok: true,
+        source: 'release-web',
+        repo,
+        repoUrl,
+        currentVersion,
+        latestVersion,
+        updateAvailable,
+        canAutoApply: Boolean(updateAvailable && ((isPackaged && portableExePath) || (!isPackaged && isGitRepo()))),
+        downloadUrl: expectedUrl,
+        assetName: expectedAsset,
+        assetSize: 0,
+        releaseUrl: loc.startsWith('http') ? loc : `${repoUrl}/releases/tag/${encodeURIComponent(rawTag)}`,
+        releaseNotes: '',
+        publishedAt: '',
+        message: updateAvailable
+          ? `Nova versão disponível no GitHub: v${latestVersion} (você está na v${currentVersion}).`
+          : `Seu VoxPad já está na versão mais recente (v${currentVersion}). Não é necessário atualizar.`
+      };
+    }
+  } catch {
+    // Continue to raw.githubusercontent.com fallback
+  }
+
+  // 3) No Release published yet — read main branch package.json from GitHub CDN (zero API rate limit!)
   let remotePkg = null;
   let remoteCommitSha = '';
   let remoteCommitMsg = '';
   let fallbackStatus = releaseStatus;
 
   try {
-    const pkgRes = await fetchImpl(
-      `https://api.github.com/repos/${repo}/contents/package.json?ref=${DEFAULT_BRANCH}`,
-      { headers, signal: AbortSignal.timeout(10000) }
+    const rawRes = await fetchImpl(
+      `https://raw.githubusercontent.com/${repo}/${DEFAULT_BRANCH}/package.json`,
+      { headers: { 'User-Agent': `VoxPad/${currentVersion}` }, signal: AbortSignal.timeout(10000) }
     );
-    fallbackStatus = pkgRes.status;
-    if (pkgRes.ok) {
-      const json = await pkgRes.json();
-      if (json?.content) {
-        remotePkg = JSON.parse(Buffer.from(json.content, 'base64').toString('utf8'));
-      }
+    fallbackStatus = rawRes.status;
+    if (rawRes.ok) {
+      remotePkg = await rawRes.json();
     }
 
-    const commitRes = await fetchImpl(
-      `https://api.github.com/repos/${repo}/commits/${DEFAULT_BRANCH}`,
-      { headers, signal: AbortSignal.timeout(10000) }
-    );
-    if (commitRes.ok) {
-      const cJson = await commitRes.json();
-      remoteCommitSha = String(cJson?.sha || '').trim();
-      remoteCommitMsg = String(cJson?.commit?.message || '').split('\n')[0].trim();
+    // Optional: check latest commit SHA if API is not rate-limited
+    if (releaseStatus !== 403) {
+      const commitRes = await fetchImpl(
+        `https://api.github.com/repos/${repo}/commits/${DEFAULT_BRANCH}`,
+        { headers, signal: AbortSignal.timeout(8000) }
+      );
+      if (commitRes.ok) {
+        const cJson = await commitRes.json();
+        remoteCommitSha = String(cJson?.sha || '').trim();
+        remoteCommitMsg = String(cJson?.commit?.message || '').split('\n')[0].trim();
+      }
     }
   } catch {
     throw new Error('Sem conexão com o GitHub. Verifique sua internet e tente novamente.');
@@ -195,7 +236,7 @@ export async function checkForUpdates({
 
   if (!remotePkg && (fallbackStatus === 404 || fallbackStatus === 401 || fallbackStatus === 403)) {
     throw new Error(
-      'Não foi possível consultar o GitHub (o repositório pode estar privado ou sem Releases públicas no momento).'
+      'Não foi possível consultar o GitHub (o repositório está privado ou inacessível no momento).'
     );
   }
 
