@@ -27,7 +27,7 @@ export function createTtsRouter({ onPadsChanged }) {
 
   router.post('/save-pad', async (req, res) => {
     try {
-      const { text, voice, rate, pitch, name, hotkey, spatialMode, color } = req.body || {};
+      const { text, voice, rate, pitch, name, category, hotkey, spatialMode, color } = req.body || {};
       const mp3Buffer = await synthesizeSpeech({ text, voice, rate, pitch });
 
       const { soundsDir } = getDataPaths();
@@ -37,10 +37,11 @@ export function createTtsRouter({ onPadsChanged }) {
       fs.writeFileSync(path.join(soundsDir, filename), mp3Buffer);
 
       const fallbackTitle = String(text || 'Fala IA').trim().slice(0, 32);
+      const padCategory = String(category || 'Voz IA').trim().slice(0, 24) || 'Voz IA';
       const pad = addPad({
         id,
         name: (name || fallbackTitle).trim().slice(0, 48),
-        category: 'Voz IA',
+        category: padCategory,
         filename,
         url: `/media/sounds/${filename}`,
         isPreset: false,

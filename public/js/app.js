@@ -31,6 +31,7 @@ const state = {
   categories: [],
   serverSettings: {},
   activeCategory: 'Todos',
+  searchQuery: '',
   activeView: 'deck',
   allowOverlap: false,
   hotkeysEnabled: true,
@@ -72,6 +73,7 @@ const el = {
 
   // Soundpad Deck
   categoryTabs: document.getElementById('categoryTabs'),
+  padSearchInput: document.getElementById('padSearchInput'),
   padGrid: document.getElementById('padGrid'),
   dropZone: document.getElementById('dropZone'),
   dropOverlay: document.getElementById('dropOverlay'),
@@ -162,6 +164,8 @@ const el = {
   rangeTtsPitch: document.getElementById('rangeTtsPitch'),
   valTtsPitch: document.getElementById('valTtsPitch'),
   selectTtsSpatial: document.getElementById('selectTtsSpatial'),
+  ttsPadName: document.getElementById('ttsPadName'),
+  ttsPadCategory: document.getElementById('ttsPadCategory'),
   btnTtsSpeak: document.getElementById('btnTtsSpeak'),
   btnTtsSavePad: document.getElementById('btnTtsSavePad'),
 
@@ -240,6 +244,15 @@ const el = {
   btnCloseModal: document.getElementById('btnCloseModal'),
   editPadForm: document.getElementById('editPadForm'),
   editPadId: document.getElementById('editPadId'),
+  editTrimWrap: document.getElementById('editTrimWrap'),
+  editTrimWaveformCanvas: document.getElementById('editTrimWaveformCanvas'),
+  editTrimStartSlider: document.getElementById('editTrimStartSlider'),
+  editTrimEndSlider: document.getElementById('editTrimEndSlider'),
+  editTrimStartLabel: document.getElementById('editTrimStartLabel'),
+  editTrimEndLabel: document.getElementById('editTrimEndLabel'),
+  editTrimDurationLabel: document.getElementById('editTrimDurationLabel'),
+  btnEditTrimPreview: document.getElementById('btnEditTrimPreview'),
+  btnEditTrimReset: document.getElementById('btnEditTrimReset'),
   editPadName: document.getElementById('editPadName'),
   editPadCategory: document.getElementById('editPadCategory'),
   editPadColor: document.getElementById('editPadColor'),
@@ -1271,6 +1284,8 @@ function syncCategorySuggestions(cats) {
   }
   populateCategorySelect(el.uploadPadCategory, merged);
   populateCategorySelect(el.editPadCategory, merged);
+  const ttsMerged = merged.some((c) => c.toLowerCase() === 'voz ia') ? merged : ['Voz IA', ...merged];
+  populateCategorySelect(el.ttsPadCategory, ttsMerged, el.ttsPadCategory?.value || 'Voz IA');
 }
 
 function openCategoryModal(targetSelectEl = null) {
@@ -1342,9 +1357,17 @@ function renderCategories() {
 }
 
 function renderPads() {
-  const filtered = state.activeCategory === 'Todos'
+  const byCat = state.activeCategory === 'Todos'
     ? state.pads
     : state.pads.filter((p) => p.category === state.activeCategory);
+  const q = state.searchQuery.trim().toLowerCase();
+  const filtered = q
+    ? byCat.filter((p) =>
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.category || '').toLowerCase().includes(q) ||
+        (p.hotkey || '').toLowerCase().includes(q)
+      )
+    : byCat;
 
   el.padGrid.innerHTML = '';
 
@@ -1591,6 +1614,8 @@ async function saveTtsAsPad() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text,
+        name: el.ttsPadName?.value.trim() || '',
+        category: el.ttsPadCategory?.value && el.ttsPadCategory.value !== '__new__' ? el.ttsPadCategory.value : 'Voz IA',
         voice: el.selectTtsVoice.value,
         rate: Number(el.rangeTtsRate.value),
         pitch: Number(el.rangeTtsPitch.value),
@@ -1599,6 +1624,7 @@ async function saveTtsAsPad() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Falha ao salvar botão');
+    if (el.ttsPadName) el.ttsPadName.value = '';
     showToast(`Fala salva no Soundpad: "${data.name}"`);
     await loadLibrary();
   } catch (err) {
@@ -1609,8 +1635,22 @@ async function saveTtsAsPad() {
   }
 }
 
-// Edit Pad Modal
-function openEditModal(pad) {
+// Edit Pad Modal + Re-Trimmer for existing saved audio
+let editingOriginalFile = null;
+const editTrimmer = el.editTrimWaveformCanvas
+  ? new AudioTrimmer({
+      canvas: el.editTrimWaveformCanvas,
+      startSlider: el.editTrimStartSlider,
+      endSlider: el.editTrimEndSlider,
+      startLabel: el.editTrimStartLabel,
+      endLabel: el.editTrimEndLabel,
+      durationLabel: el.editTrimDurationLabel,
+      playBtn: el.btnEditTrimPreview,
+      resetBtn: el.btnEditTrimReset
+    })
+  : null;
+
+async function openEditModal(pad) {
   syncCategorySuggestions(getAllCategories());
   el.editPadId.value = pad.id;
   el.editPadName.value = pad.name;
@@ -1628,9 +1668,31 @@ function openEditModal(pad) {
   el.editPadVolume.value = pad.volume ?? 1;
   el.valEditVolume.textContent = `${Math.round((pad.volume ?? 1) * 100)}%`;
   el.editModal.classList.remove('hidden');
+
+  editingOriginalFile = null;
+  editTrimmer?.clear();
+  el.editTrimWrap?.classList.add('hidden');
+
+  if (editTrimmer && pad.url) {
+    try {
+      const resp = await fetch(pad.url);
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const file = new File([blob], pad.filename || `${pad.id}.wav`, { type: blob.type || 'audio/wav' });
+        editingOriginalFile = file;
+        el.editTrimWrap?.classList.remove('hidden');
+        await editTrimmer.loadFile(file);
+      }
+    } catch {
+      el.editTrimWrap?.classList.add('hidden');
+    }
+  }
 }
 
 function closeEditModal() {
+  editTrimmer?.clear();
+  editingOriginalFile = null;
+  el.editTrimWrap?.classList.add('hidden');
   el.editModal.classList.add('hidden');
 }
 
@@ -1741,12 +1803,20 @@ el.btnDeckMonitorToggle?.addEventListener('click', () => toggleMonitor());
 el.btnDockMonitor.addEventListener('click', () => toggleMonitor());
 el.btnMonitorSwitchCard.addEventListener('click', () => toggleMonitor());
 
+el.padSearchInput?.addEventListener('input', () => {
+  state.searchQuery = el.padSearchInput.value || '';
+  renderPads();
+});
+
 // Create Category Modal Events
 el.uploadPadCategory?.addEventListener('change', () => {
   if (el.uploadPadCategory.value === '__new__') openCategoryModal(el.uploadPadCategory);
 });
 el.editPadCategory?.addEventListener('change', () => {
   if (el.editPadCategory.value === '__new__') openCategoryModal(el.editPadCategory);
+});
+el.ttsPadCategory?.addEventListener('change', () => {
+  if (el.ttsPadCategory.value === '__new__') openCategoryModal(el.ttsPadCategory);
 });
 el.btnCloseCategoryModal?.addEventListener('click', closeCategoryModal);
 el.btnCancelCategory?.addEventListener('click', closeCategoryModal);
@@ -2207,6 +2277,20 @@ el.editPadVolume.addEventListener('input', () => { el.valEditVolume.textContent 
 el.editPadForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = el.editPadId.value;
+  editTrimmer?.stopPreview();
+
+  if (editTrimmer && editingOriginalFile && editTrimmer.isTrimmed()) {
+    const trimmedFile = editTrimmer.exportFile(editingOriginalFile);
+    const fd = new FormData();
+    fd.append('audio', trimmedFile);
+    const trimRes = await fetch(`/api/sounds/${encodeURIComponent(id)}/audio`, { method: 'PUT', body: fd });
+    if (!trimRes.ok) {
+      const err = await trimRes.json().catch(() => ({}));
+      showToast(err.error || 'Falha ao salvar recorte do áudio.');
+      return;
+    }
+  }
+
   const res = await fetch(`/api/sounds/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -2220,9 +2304,10 @@ el.editPadForm.addEventListener('submit', async (e) => {
     })
   });
   if (res.ok) {
+    const wasTrimmed = Boolean(editTrimmer && editingOriginalFile && editTrimmer.isTrimmed());
     closeEditModal();
     await loadLibrary();
-    showToast('Botão atualizado!');
+    showToast(wasTrimmed ? 'Áudio recortado e botão atualizado!' : 'Botão atualizado!');
   }
 });
 el.btnDeletePad.addEventListener('click', async () => {

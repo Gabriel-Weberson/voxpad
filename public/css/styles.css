@@ -335,6 +335,26 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.deck-search-wrap {
+  width: 190px;
+}
+.deck-search-input {
+  width: 100%;
+  background: #0a0d14;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.77rem;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.14s ease, width 0.15s ease;
+}
+.deck-search-input:focus {
+  border-color: var(--accent);
 }
 
 .pad-grid {

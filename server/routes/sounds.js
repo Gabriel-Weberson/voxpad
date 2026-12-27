@@ -10,6 +10,7 @@ import {
   deletePad,
   getDataPaths,
   loadLibrary,
+  replacePadAudio,
   resetPresets,
   updatePad
 } from '../services/store.js';
@@ -110,6 +111,19 @@ export function createSoundsRouter({ onPadsChanged }) {
   router.patch('/:id', (req, res) => {
     const updated = updatePad(req.params.id, req.body || {});
     if (!updated) {
+      return res.status(404).json({ error: 'Botão não encontrado.' });
+    }
+    onPadsChanged?.();
+    res.json(updated);
+  });
+
+  router.put('/:id/audio', upload.single('audio'), (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Nenhum arquivo de áudio enviado.' });
+    }
+    const updated = replacePadAudio(req.params.id, req.file.filename);
+    if (!updated) {
+      try { fs.unlinkSync(req.file.path); } catch {}
       return res.status(404).json({ error: 'Botão não encontrado.' });
     }
     onPadsChanged?.();

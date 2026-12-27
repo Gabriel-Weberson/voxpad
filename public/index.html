@@ -55,6 +55,9 @@
           <div class="tabs-row" id="categoryTabs"></div>
 
           <div class="deck-actions">
+            <div class="deck-search-wrap">
+              <input type="search" id="padSearchInput" class="deck-search-input" placeholder="🔍 Buscar som..." aria-label="Buscar som" />
+            </div>
             <button id="btnStopAll" class="btn btn-stop btn-sm hidden" title="Parar todos os sons agora (Ctrl+Alt+Num0 ou Esc)">
               ■ Parar
             </button>
@@ -487,6 +490,16 @@
               <option value="door">🚪 Atrás da Porta</option>
             </select>
           </div>
+          <div class="two-col">
+            <div class="field-group">
+              <label for="ttsPadName">Nome (ao salvar)</label>
+              <input type="text" id="ttsPadName" maxlength="48" placeholder="Opcional (usa a frase)" />
+            </div>
+            <div class="field-group">
+              <label for="ttsPadCategory">Categoria (ao salvar)</label>
+              <select id="ttsPadCategory"></select>
+            </div>
+          </div>
         </div>
 
         <div class="tts-actions">
@@ -667,13 +680,36 @@
 
   <!-- Edit Pad Modal -->
   <div id="editModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
-    <div class="modal-card">
+    <div class="modal-card modal-card-lg">
       <div class="modal-head">
         <h3 id="editModalTitle">Editar Botão</h3>
         <button id="btnCloseModal" class="btn-icon" aria-label="Fechar">✕</button>
       </div>
       <form id="editPadForm" class="modal-body">
         <input type="hidden" id="editPadId" />
+        <div id="editTrimWrap" class="trimmer-box hidden">
+          <div class="trimmer-head">
+            <strong>✂️ Recortar Áudio Salvo</strong>
+            <span id="editTrimDurationLabel" class="state-badge state-cyan">0.0s selecionado</span>
+          </div>
+          <canvas id="editTrimWaveformCanvas" width="460" height="86"></canvas>
+          <div class="trimmer-sliders">
+            <div class="slider-row">
+              <span>Início</span>
+              <input type="range" id="editTrimStartSlider" min="0" max="1" step="0.05" value="0" />
+              <strong id="editTrimStartLabel">0:00.0</strong>
+            </div>
+            <div class="slider-row">
+              <span>Fim</span>
+              <input type="range" id="editTrimEndSlider" min="0" max="1" step="0.05" value="1" />
+              <strong id="editTrimEndLabel">0:00.0</strong>
+            </div>
+          </div>
+          <div class="trimmer-actions">
+            <button type="button" id="btnEditTrimPreview" class="btn btn-secondary btn-sm">▶ Ouvir Trecho</button>
+            <button type="button" id="btnEditTrimReset" class="btn btn-ghost btn-sm">↺ Áudio Inteiro</button>
+          </div>
+        </div>
         <div class="field-group">
           <label for="editPadName">Nome</label>
           <input type="text" id="editPadName" maxlength="48" required />

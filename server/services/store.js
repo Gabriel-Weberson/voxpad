@@ -111,6 +111,31 @@ export function updatePad(id, patch) {
   return current;
 }
 
+export function replacePadAudio(id, newFilename) {
+  const lib = loadLibrary();
+  const idx = lib.pads.findIndex((p) => p.id === id);
+  if (idx === -1) return null;
+
+  const prev = lib.pads[idx];
+  const { soundsDir } = getDataPaths();
+  if (!prev.isPreset && prev.filename && prev.filename !== newFilename) {
+    const oldPath = path.join(soundsDir, path.basename(prev.filename));
+    if (oldPath.startsWith(soundsDir) && fs.existsSync(oldPath)) {
+      try { fs.unlinkSync(oldPath); } catch {}
+    }
+  }
+
+  const updated = {
+    ...prev,
+    isPreset: false,
+    filename: newFilename,
+    url: `/media/sounds/${newFilename}`
+  };
+  lib.pads[idx] = updated;
+  saveLibrary(lib);
+  return updated;
+}
+
 export function deletePad(id) {
   const lib = loadLibrary();
   const idx = lib.pads.findIndex((p) => p.id === id);
