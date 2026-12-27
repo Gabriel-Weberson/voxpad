@@ -355,7 +355,7 @@ export class VoxAudioEngine {
       try { this.virtualMicGain.disconnect(this.virtualMicBus); } catch {}
     }
     if (this.monitorMicGain) {
-      try { this.monitorMicGain.disconnect(this.monitorBus); } catch {}
+      try { this.monitorMicGain.disconnect(this.monitorMasterGain); } catch {}
     }
     if (this.micStream) {
       this.micStream.getTracks().forEach((t) => t.stop());
@@ -376,11 +376,11 @@ export class VoxAudioEngine {
 
     this.micStream = await navigator.mediaDevices.getUserMedia(constraints);
 
-    // Feed analyser + optional self-monitor on monitorCtx
+    // Feed analyser + optional self-monitor on monitorCtx (bypasses soundpad effects mute gate!)
     this.monitorMicSource = this.ctx.createMediaStreamSource(this.micStream);
     this.monitorMicSource.connect(this.monitorMicGain);
     if (this.micMonitorEnabled) {
-      this.monitorMicGain.connect(this.monitorBus);
+      this.monitorMicGain.connect(this.monitorMasterGain);
     }
 
     // Feed virtual cable on virtualCtx

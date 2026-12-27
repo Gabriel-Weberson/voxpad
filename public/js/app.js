@@ -348,7 +348,7 @@ function syncMonitorUI() {
 }
 
 function isVirtualCableLabel(label) {
-  return /cable in|cable input|voicemeeter|virtual/i.test(label || '');
+  return /cable in|cable input|cable output|voicemeeter|virtual/i.test(label || '');
 }
 
 function syncVirtualCableUI() {
@@ -829,15 +829,27 @@ async function refreshDevices() {
   const inputs = dedupeBrowserDevices(raw.inputs);
   const outputs = dedupeBrowserDevices(raw.outputs);
 
+  // Exclude virtual cable capture devices (e.g. CABLE Output) from Mic Input so turning on
+  // Microfone Normal never creates an infinite CABLE Output -> CABLE Input feedback loop!
+  const physicalInputs = inputs.filter((d) => !isVirtualCableLabel(d.label));
+  const micInputs = physicalInputs.length > 0 ? physicalInputs : inputs;
+
   el.selectMicInput.innerHTML = '';
-  for (const d of inputs) {
+  for (const d of micInputs) {
     const opt = document.createElement('option');
     opt.value = d.deviceId;
     opt.textContent = d.label;
     el.selectMicInput.appendChild(opt);
   }
-  if (state.prefs.micInputId && inputs.some((d) => d.deviceId === state.prefs.micInputId)) {
-    el.selectMicInput.value = state.prefs.micInputId;
+  const savedMic = state.prefs.micInputId;
+  if (savedMic && micInputs.some((d) => d.deviceId === savedMic)) {
+    el.selectMicInput.value = savedMic;
+  } else if (micInputs.length > 0) {
+    const preferredMic = micInputs.find((d) => /usb|microfone|mic|headset|realtek/i.test(d.label)) || micInputs[0];
+    el.selectMicInput.value = preferredMic.deviceId;
+    if (savedMic && savedMic !== preferredMic.deviceId) {
+      savePrefs({ micInputId: preferredMic.deviceId });
+    }
   }
 
   el.selectVirtualOut.innerHTML = '';
@@ -1663,7 +1675,9 @@ el.btnInstallVbCable.addEventListener('click', async () => {
 el.btnRefreshDevices.addEventListener('click', () => refreshDevices().then(() => showToast('Dispositivos atualizados!')));
 el.selectMicInput.addEventListener('change', async () => {
   savePrefs({ micInputId: el.selectMicInput.value });
-  if (state.micEnabled) await toggleMicPassthrough(true, { silent: true });
+  if (state.micEnabled || state.micSelfMonitor) {
+    await engine.setMicPassthrough(state.micEnabled, el.selectMicInput.value).catch(() => {});
+  }
 });
 el.selectVirtualOut.addEventListener('change', async () => {
   savePrefs({ virtualOutId: el.selectVirtualOut.value });
@@ -1679,16 +1693,19 @@ el.selectMonitorOut.addEventListener('change', async () => {
 el.rangeMicGain.addEventListener('input', () => {
   const v = Number(el.rangeMicGain.value);
   el.valMicGain.textContent = `${Math.round(v * 100)}%`;
+  savePrefs({ micGain: v });
   engine.setVolumes({ micGain: v });
 });
 el.rangeVirtualVol.addEventListener('input', () => {
   const v = Number(el.rangeVirtualVol.value);
   el.valVirtualVol.textContent = `${Math.round(v * 100)}%`;
+  savePrefs({ virtualVol: v });
   engine.setVolumes({ virtualSound: v });
 });
 el.rangeMonitorVol.addEventListener('input', () => {
   const v = Number(el.rangeMonitorVol.value);
   el.valMonitorVol.textContent = `${Math.round(v * 100)}%`;
+  savePrefs({ monitorVol: v });
   engine.setVolumes({ monitorSound: v });
 });
 el.btnTestVirtualCall.addEventListener('click', async () => {
@@ -1704,6 +1721,9 @@ el.spatialModeButtons.addEventListener('click', (e) => {
 });
 el.btnTestSpatial.addEventListener('click', async () => {
   if (engine.stopPad('__spatial-test__')) return;
+  if (!state.monitorEnabled) {
+    toggleMonitor(true);
+  }
   await ensureAudioReady({ silent: true });
   await engine.playSpatialTestTone();
 });
@@ -1834,6 +1854,20 @@ el.btnDeletePad.addEventListener('click', async () => {
 
 // Boot
 async function boot() {
+  // Restore saved volume sliders if present
+  if (typeof state.prefs.virtualVol === 'number') {
+    el.rangeVirtualVol.value = String(state.prefs.virtualVol);
+    el.valVirtualVol.textContent = `${Math.round(state.prefs.virtualVol * 100)}%`;
+  }
+  if (typeof state.prefs.monitorVol === 'number') {
+    el.rangeMonitorVol.value = String(state.prefs.monitorVol);
+    el.valMonitorVol.textContent = `${Math.round(state.prefs.monitorVol * 100)}%`;
+  }
+  if (typeof state.prefs.micGain === 'number') {
+    el.rangeMicGain.value = String(state.prefs.micGain);
+    el.valMicGain.textContent = `${Math.round(state.prefs.micGain * 100)}%`;
+  }
+
   syncOverlapUI();
   syncMicUI();
   syncMonitorUI();
