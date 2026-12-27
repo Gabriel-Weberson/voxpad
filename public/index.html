@@ -206,6 +206,24 @@
             </div>
           </div>
 
+          <div class="tuning-block">
+            <div class="tuning-label-row">
+              <strong>Filtro de Ruído (Noise Gate)</strong>
+              <span id="rvcGateVal" class="state-badge state-neutral">Desligado</span>
+            </div>
+            <input type="range" id="rangeRvcGate" min="0" max="100" step="1" value="0" />
+            <div class="slider-row">
+              <span>Ganho Mic IA</span>
+              <input type="range" id="rangeRvcInGain" min="0.2" max="2.5" step="0.05" value="1" />
+              <strong id="valRvcInGain">100%</strong>
+            </div>
+            <div class="slider-row">
+              <span>Vol. Voz IA</span>
+              <input type="range" id="rangeRvcOutGain" min="0.2" max="2.5" step="0.05" value="1" />
+              <strong id="valRvcOutGain">100%</strong>
+            </div>
+          </div>
+
           <div class="sub-toggle-row">
             <div>
               <strong>Ouvir minha voz convertida (Teste)</strong>
@@ -671,6 +689,27 @@
         <div class="modal-footer">
           <button type="button" id="btnDeletePad" class="btn btn-danger-outline">Excluir</button>
           <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Rename / Delete RVC Model Modal -->
+  <div id="rvcModelModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rvcModelModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="rvcModelModalTitle">Gerenciar Modelo de Voz</h3>
+        <button id="btnCloseRvcModelModal" class="btn-icon" aria-label="Fechar">✕</button>
+      </div>
+      <form id="rvcModelForm" class="modal-body">
+        <input type="hidden" id="rvcEditModelSlot" />
+        <div class="field-group">
+          <label for="rvcEditModelName">Nome de Exibição</label>
+          <input type="text" id="rvcEditModelName" maxlength="48" required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnDeleteRvcModel" class="btn btn-danger-outline">Excluir Modelo</button>
+          <button type="submit" id="btnSaveRvcModel" class="btn btn-primary">Salvar Nome</button>
         </div>
       </form>
     </div>

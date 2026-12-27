@@ -617,6 +617,20 @@ body {
   font-size: 0.71rem;
   color: var(--text-muted);
 }
+.model-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.model-manage-btn {
+  opacity: 0.65;
+  font-size: 0.8rem;
+  padding: 2px 5px;
+  border-radius: 6px;
+}
+.model-card:hover .model-manage-btn {
+  opacity: 1;
+}
 
 .rvc-tuning-panel {
   display: flex;

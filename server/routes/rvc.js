@@ -96,5 +96,23 @@ export function createRvcRouter({ rvcBridge, pickFolder }) {
     }
   );
 
+  router.patch('/models/:slot', async (req, res) => {
+    try {
+      const status = await rvcBridge.renameModel(req.params.slot, req.body?.name);
+      res.json(status);
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Falha ao renomear modelo.' });
+    }
+  });
+
+  router.delete('/models/:slot', async (req, res) => {
+    try {
+      const status = await rvcBridge.deleteModel(req.params.slot);
+      res.json(status);
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Falha ao excluir modelo.' });
+    }
+  });
+
   return router;
 }

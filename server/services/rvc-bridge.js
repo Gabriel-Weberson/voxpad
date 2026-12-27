@@ -604,6 +604,7 @@ export class RvcBridge {
       f0Detector: raw.f0Detector || 'rmvpe_onnx',
       serverReadChunkSize: Number(raw.serverReadChunkSize ?? 256),
       extraConvertSize: Number(raw.extraConvertSize ?? 8192),
+      silentThreshold: Number(raw.silentThreshold ?? 0.00001),
       indexRatio: Number(raw.indexRatio ?? 0),
       gpu: Number(raw.gpu ?? 0),
       serverInputDeviceId: Number(raw.serverInputDeviceId ?? -1),
@@ -1061,6 +1062,84 @@ export class RvcBridge {
     }
 
     await this.updateSetting('modelSlotIndex', targetSlot).catch(() => {});
+    return this.getStatus();
+  }
+
+  /**
+   * Renames an RVC/Beatrice model slot directly via W-Okada /update_model_info.
+   */
+  async renameModel(slotIndex, newName) {
+    const cleanName = String(newName || '').trim().slice(0, 48);
+    if (!cleanName) {
+      throw new Error('Informe um nome válido para o modelo.');
+    }
+    const { rvcUrl } = this.getConfig();
+    const parsedSlot = /^\d+$/.test(String(slotIndex)) ? Number(slotIndex) : String(slotIndex);
+    const form = new URLSearchParams();
+    form.set('newData', JSON.stringify({ slot: parsedSlot, key: 'name', val: cleanName }));
+
+    const res = await fetch(`${rvcUrl}/update_model_info`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString()
+    });
+    if (!res.ok) {
+      throw new Error(`Motor RVC recusou renomear o slot ${slotIndex} (HTTP ${res.status}).`);
+    }
+    return this.getStatus();
+  }
+
+  /**
+   * Removes a numeric model slot (0..199) from both live memory and model_dir/<slot>.
+   */
+  async deleteModel(slotIndex) {
+    if (!/^\d+$/.test(String(slotIndex))) {
+      throw new Error('Este modelo interno não pode ser removido pelo VoxPad.');
+    }
+    const numSlot = Number(slotIndex);
+    const cfg = this.getConfig();
+    const rawInfo = await this.fetchInfo(2500);
+    if (!rawInfo) {
+      throw new Error('Conecte o motor RVC antes de excluir um modelo.');
+    }
+
+    // If deleting the currently active slot, stop live audio and switch to another available slot first
+    if (String(rawInfo.modelSlotIndex) === String(numSlot)) {
+      await this.updateSetting('serverAudioStated', 0).catch(() => {});
+      const other = (rawInfo.modelSlots || []).find(
+        (s) => s && s.modelFile && String(s.slotIndex) !== String(numSlot)
+      );
+      if (other) {
+        await this.updateSetting('modelSlotIndex', other.slotIndex).catch(() => {});
+      }
+    }
+
+    // Clear in-memory slot entry via /update_model_info
+    const clearField = async (key, val) => {
+      const form = new URLSearchParams();
+      form.set('newData', JSON.stringify({ slot: numSlot, key, val }));
+      await fetch(`${cfg.rvcUrl}/update_model_info`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: form.toString()
+      }).catch(() => {});
+    };
+    await clearField('modelFile', '');
+    await clearField('name', '');
+
+    // Remove slot directory from disk so it stays removed on next engine start
+    if (cfg.rvcDir) {
+      const slotDir = path.join(cfg.rvcDir, 'model_dir', String(numSlot));
+      const modelRoot = path.join(cfg.rvcDir, 'model_dir');
+      if (slotDir.startsWith(modelRoot + path.sep) && fs.existsSync(slotDir)) {
+        try {
+          fs.rmSync(slotDir, { recursive: true, force: true });
+        } catch {
+          // Ignore if Windows temporarily locks a file; cleared params already hide it
+        }
+      }
+    }
+
     return this.getStatus();
   }
 }

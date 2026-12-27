@@ -105,6 +105,12 @@ const el = {
   rangeRvcTune: document.getElementById('rangeRvcTune'),
   rvcTuneVal: document.getElementById('rvcTuneVal'),
   rvcQualityPresets: document.getElementById('rvcQualityPresets'),
+  rangeRvcGate: document.getElementById('rangeRvcGate'),
+  rvcGateVal: document.getElementById('rvcGateVal'),
+  rangeRvcInGain: document.getElementById('rangeRvcInGain'),
+  valRvcInGain: document.getElementById('valRvcInGain'),
+  rangeRvcOutGain: document.getElementById('rangeRvcOutGain'),
+  valRvcOutGain: document.getElementById('valRvcOutGain'),
   btnRvcMonitorToggle: document.getElementById('btnRvcMonitorToggle'),
   selectRvcGpu: document.getElementById('selectRvcGpu'),
   selectRvcInput: document.getElementById('selectRvcInput'),
@@ -211,6 +217,15 @@ const el = {
   rvcPthInput: document.getElementById('rvcPthInput'),
   rvcIndexInput: document.getElementById('rvcIndexInput'),
   btnSubmitRvcUpload: document.getElementById('btnSubmitRvcUpload'),
+
+  // Rename / Delete RVC Model Modal
+  rvcModelModal: document.getElementById('rvcModelModal'),
+  btnCloseRvcModelModal: document.getElementById('btnCloseRvcModelModal'),
+  rvcModelForm: document.getElementById('rvcModelForm'),
+  rvcEditModelSlot: document.getElementById('rvcEditModelSlot'),
+  rvcEditModelName: document.getElementById('rvcEditModelName'),
+  btnDeleteRvcModel: document.getElementById('btnDeleteRvcModel'),
+  btnSaveRvcModel: document.getElementById('btnSaveRvcModel'),
 
   // Edit Pad Modal
   editModal: document.getElementById('editModal'),
@@ -533,26 +548,56 @@ function renderRvcUI() {
   el.btnRvcMonitorToggle.setAttribute('aria-pressed', String(monOn));
   el.btnRvcMonitorToggle.querySelector('.switch-text').textContent = monOn ? 'ON' : 'OFF';
 
+  // Sync Noise Gate & RVC Gain sliders (without interrupting active drag)
+  if (el.rangeRvcGate && document.activeElement !== el.rangeRvcGate) {
+    const gatePos = thresholdToGateSlider(info.silentThreshold);
+    el.rangeRvcGate.value = String(gatePos);
+    updateGateBadge(gatePos);
+  }
+  if (el.rangeRvcInGain && document.activeElement !== el.rangeRvcInGain) {
+    const inG = Number(info.serverInputAudioGain ?? 1);
+    el.rangeRvcInGain.value = String(inG);
+    if (el.valRvcInGain) el.valRvcInGain.textContent = `${Math.round(inG * 100)}%`;
+  }
+  if (el.rangeRvcOutGain && document.activeElement !== el.rangeRvcOutGain) {
+    const outG = Number(info.serverOutputAudioGain ?? 1);
+    el.rangeRvcOutGain.value = String(outG);
+    if (el.valRvcOutGain) el.valRvcOutGain.textContent = `${Math.round(outG * 100)}%`;
+  }
+
   // Populate Voice Models Grid
   el.rvcModelsGrid.innerHTML = '';
   if (info.slots.length === 0) {
     el.rvcModelsGrid.innerHTML = '<p class="panel-sub">Nenhum modelo .pth carregado ainda. Clique em "+ Adicionar Modelo (.pth)".</p>';
   } else {
     for (const slot of info.slots) {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
       const isSelected = String(slot.slotIndex) === String(info.modelSlotIndex);
+      const isNumericSlot = /^\d+$/.test(String(slot.slotIndex));
       card.className = `model-card ${isSelected ? 'active' : ''}`;
       const icon = slot.voiceChangerType === 'Beatrice' ? '🗣️' : /\.onnx$/i.test(slot.modelFile || '') ? '⚡' : '🎙️';
+      const displayName = slot.name || slot.modelFile.replace(/\.pth$/i, '');
       card.innerHTML = `
         <div class="model-card-top">
           <span class="state-badge ${isSelected ? 'state-ok' : 'state-neutral'}">${isSelected ? 'ATIVA' : `Slot ${slot.slotIndex}`}</span>
-          <span>${icon}</span>
+          <span class="model-card-actions">
+            ${isNumericSlot ? '<button type="button" class="btn-icon model-manage-btn" title="Renomear ou excluir modelo" aria-label="Gerenciar modelo">⚙</button>' : ''}
+            <span>${icon}</span>
+          </span>
         </div>
-        <div class="model-name">${escapeHtml(slot.name || slot.modelFile.replace(/\.pth$/i, ''))}</div>
+        <div class="model-name">${escapeHtml(displayName)}</div>
         <div class="model-sub">${escapeHtml(slot.voiceChangerType || 'RVC')}</div>
       `;
-      card.addEventListener('click', () => selectRvcModelSlot(slot.slotIndex, slot.name));
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.model-manage-btn')) {
+          e.stopPropagation();
+          openRvcModelModal(slot);
+          return;
+        }
+        selectRvcModelSlot(slot.slotIndex, displayName);
+      });
       el.rvcModelsGrid.appendChild(card);
     }
   }
@@ -646,6 +691,55 @@ function findBestMicIndex(devices) {
   return fallback ? fallback.index : -1;
 }
 
+function gateSliderToThreshold(val) {
+  const n = Math.max(0, Math.min(100, Number(val) || 0));
+  if (n <= 0) return 0.00001;
+  return Number((0.0001 * Math.pow(500, n / 100)).toFixed(5));
+}
+
+function thresholdToGateSlider(thr) {
+  const t = Number(thr) || 0.00001;
+  if (t <= 0.00005) return 0;
+  const raw = (Math.log(Math.max(0.0001, t) / 0.0001) / Math.log(500)) * 100;
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+function updateGateBadge(sliderVal) {
+  if (!el.rvcGateVal) return;
+  const n = Number(sliderVal) || 0;
+  let label = 'Desligado';
+  if (n > 0 && n <= 25) label = `Suave (${n}%)`;
+  else if (n <= 55) label = `Médio (${n}%)`;
+  else if (n <= 80) label = `Forte (${n}%)`;
+  else if (n > 80) label = `Máximo (${n}%)`;
+  el.rvcGateVal.textContent = label;
+  el.rvcGateVal.className = `state-badge ${n > 0 ? 'state-cyan' : 'state-neutral'}`;
+}
+
+function openRvcModelModal(slot) {
+  if (!el.rvcModelModal) return;
+  el.rvcEditModelSlot.value = String(slot.slotIndex);
+  el.rvcEditModelName.value = slot.name || slot.modelFile.replace(/\.pth$/i, '');
+  el.rvcModelModal.classList.remove('hidden');
+  setTimeout(() => el.rvcEditModelName?.focus(), 30);
+}
+
+function closeRvcModelModal() {
+  el.rvcModelModal?.classList.add('hidden');
+}
+
+function getCurrentRvcAudioTuning() {
+  const gateVal = el.rangeRvcGate ? Number(el.rangeRvcGate.value) : Number(state.prefs.rvcGate ?? 0);
+  const inGain = el.rangeRvcInGain ? Number(el.rangeRvcInGain.value) : Number(state.prefs.rvcInGain ?? 1);
+  const outGain = el.rangeRvcOutGain ? Number(el.rangeRvcOutGain.value) : Number(state.prefs.rvcOutGain ?? 1);
+  return {
+    silentThreshold: gateSliderToThreshold(gateVal),
+    serverInputAudioGain: Number.isFinite(inGain) ? inGain : 1,
+    serverOutputAudioGain: Number.isFinite(outGain) ? outGain : 1,
+    serverMonitorAudioGain: Number.isFinite(outGain) ? outGain : 1
+  };
+}
+
 async function applyRvcSettings(patch, toastMsg = '') {
   const res = await fetch('/api/rvc/settings', {
     method: 'POST',
@@ -700,13 +794,11 @@ async function toggleRvcVoiceLive() {
       const inId = chosenIn >= 0 ? chosenIn : findBestMicIndex(info.inputDevices);
       const outId = chosenOut >= 0 ? chosenOut : findBestCableIndex(info.outputDevices);
 
+      const tuning = getCurrentRvcAudioTuning();
       const patch = {
         enableServerAudio: 1,
         passThrough: false,
-        silentThreshold: 0.00001,
-        serverInputAudioGain: 1,
-        serverOutputAudioGain: 1,
-        serverMonitorAudioGain: 1,
+        ...tuning,
         serverAudioStated: 1
       };
       if ((info.modelSlotIndex ?? -1) < 0 && Array.isArray(info.slots) && info.slots.length > 0) {
@@ -1636,13 +1728,11 @@ el.btnRvcMonitorToggle.addEventListener('click', async () => {
       const inId = chosenIn >= 0 ? chosenIn : findBestMicIndex(info.inputDevices || []);
       const outId = chosenOut >= 0 ? chosenOut : findBestCableIndex(info.outputDevices || []);
 
+      const tuning = getCurrentRvcAudioTuning();
       const patch = {
         enableServerAudio: 1,
         passThrough: false,
-        silentThreshold: 0.00001,
-        serverInputAudioGain: 1,
-        serverOutputAudioGain: 1,
-        serverMonitorAudioGain: 1,
+        ...tuning,
         serverMonitorDeviceId: monId,
         serverAudioStated: 1
       };
@@ -1704,6 +1794,84 @@ el.btnRvcApplyDevices.addEventListener('click', async () => {
     );
   } catch (err) {
     showToast(err.message);
+  }
+});
+
+// RVC Noise Gate, Gain sliders & Model Management Modal
+let gateDebounce = null;
+el.rangeRvcGate?.addEventListener('input', () => {
+  const v = Number(el.rangeRvcGate.value);
+  updateGateBadge(v);
+  savePrefs({ rvcGate: v });
+  clearTimeout(gateDebounce);
+  gateDebounce = setTimeout(() => {
+    applyRvcSettings({ silentThreshold: gateSliderToThreshold(v) }).catch(() => {});
+  }, 160);
+});
+
+let rvcGainDebounce = null;
+el.rangeRvcInGain?.addEventListener('input', () => {
+  const v = Number(el.rangeRvcInGain.value);
+  if (el.valRvcInGain) el.valRvcInGain.textContent = `${Math.round(v * 100)}%`;
+  savePrefs({ rvcInGain: v });
+  clearTimeout(rvcGainDebounce);
+  rvcGainDebounce = setTimeout(() => {
+    applyRvcSettings({ serverInputAudioGain: v }).catch(() => {});
+  }, 140);
+});
+
+el.rangeRvcOutGain?.addEventListener('input', () => {
+  const v = Number(el.rangeRvcOutGain.value);
+  if (el.valRvcOutGain) el.valRvcOutGain.textContent = `${Math.round(v * 100)}%`;
+  savePrefs({ rvcOutGain: v });
+  clearTimeout(rvcGainDebounce);
+  rvcGainDebounce = setTimeout(() => {
+    applyRvcSettings({ serverOutputAudioGain: v, serverMonitorAudioGain: v }).catch(() => {});
+  }, 140);
+});
+
+el.btnCloseRvcModelModal?.addEventListener('click', closeRvcModelModal);
+el.rvcModelModal?.addEventListener('click', (e) => { if (e.target === el.rvcModelModal) closeRvcModelModal(); });
+el.rvcModelForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const slot = el.rvcEditModelSlot.value;
+  const name = el.rvcEditModelName.value.trim();
+  if (!name) return;
+  el.btnSaveRvcModel.disabled = true;
+  try {
+    const res = await fetch(`/api/rvc/models/${encodeURIComponent(slot)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Falha ao renomear modelo.');
+    state.rvc = data;
+    renderRvcUI();
+    closeRvcModelModal();
+    showToast(`Modelo renomeado para "${name}"!`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    el.btnSaveRvcModel.disabled = false;
+  }
+});
+
+el.btnDeleteRvcModel?.addEventListener('click', async () => {
+  const slot = el.rvcEditModelSlot.value;
+  el.btnDeleteRvcModel.disabled = true;
+  try {
+    const res = await fetch(`/api/rvc/models/${encodeURIComponent(slot)}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Falha ao excluir modelo.');
+    state.rvc = data;
+    renderRvcUI();
+    closeRvcModelModal();
+    showToast(`Modelo do Slot ${slot} excluído.`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    el.btnDeleteRvcModel.disabled = false;
   }
 });
 
