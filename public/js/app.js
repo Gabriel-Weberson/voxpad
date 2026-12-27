@@ -92,6 +92,7 @@ const el = {
   rvcDirDisplay: document.getElementById('rvcDirDisplay'),
   rvcLogBox: document.getElementById('rvcLogBox'),
   rvcDirDrawerDisplay: document.getElementById('rvcDirDrawerDisplay'),
+  btnRvcDownloadOfficial: document.getElementById('btnRvcDownloadOfficial'),
   btnRvcPickFolder: document.getElementById('btnRvcPickFolder'),
   btnRvcPickFolderDrawer: document.getElementById('btnRvcPickFolderDrawer'),
   btnRvcStartEngine: document.getElementById('btnRvcStartEngine'),
@@ -496,8 +497,20 @@ function renderRvcUI() {
   // Toggle offline setup vs active workspace
   el.rvcOfflineCard.classList.toggle('hidden', connected);
   el.rvcActiveWorkspace.classList.toggle('hidden', !connected);
-  el.btnRvcStartEngine.disabled = starting;
-  el.btnRvcStartEngine.textContent = starting ? 'Iniciando motor IA...' : '⚡ Iniciar Motor em Segundo Plano';
+  if (el.btnRvcDownloadOfficial) {
+    el.btnRvcDownloadOfficial.classList.toggle('hidden', hasExecutable);
+  }
+  if (el.btnRvcPickFolder) {
+    el.btnRvcPickFolder.textContent = hasExecutable
+      ? '📁 Trocar Pasta do Motor RVC'
+      : '📁 2. Escolher Pasta Extraída';
+  }
+  el.btnRvcStartEngine.disabled = starting || !hasExecutable;
+  el.btnRvcStartEngine.textContent = starting
+    ? 'Iniciando motor IA...'
+    : hasExecutable
+      ? '⚡ Iniciar Motor em Segundo Plano'
+      : '⚡ 3. Iniciar Motor (selecione a pasta acima)';
 
   const tail = Array.isArray(state.rvc.logTail) ? state.rvc.logTail : [];
   if (!connected && tail.length > 0) {
@@ -878,6 +891,10 @@ async function pickRvcFolder() {
 }
 
 async function startRvcEngine() {
+  if (!state.rvc.hasExecutable) {
+    showToast('Baixe o W-Okada e escolha primeiro a pasta onde está o MMVCServerSIO.exe.');
+    return;
+  }
   state.rvc.starting = true;
   renderRvcUI();
   showToast('Iniciando motor de Voz IA em segundo plano (aguarde ~10s)...');
