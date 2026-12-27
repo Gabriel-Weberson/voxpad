@@ -560,15 +560,7 @@
         <div class="two-col">
           <div class="field-group">
             <label for="uploadPadCategory">Categoria</label>
-            <input type="text" id="uploadPadCategory" list="categorySuggestions" maxlength="24" value="Custom" required />
-            <datalist id="categorySuggestions">
-              <option value="Custom"></option>
-              <option value="Meme"></option>
-              <option value="8D Troll"></option>
-              <option value="Valorant"></option>
-              <option value="Discord"></option>
-              <option value="Música"></option>
-            </datalist>
+            <select id="uploadPadCategory" required></select>
           </div>
           <div class="field-group">
             <label for="uploadPadColor">Cor do Botão</label>
@@ -648,7 +640,7 @@
         <div class="two-col">
           <div class="field-group">
             <label for="editPadCategory">Categoria</label>
-            <input type="text" id="editPadCategory" list="categorySuggestions" maxlength="24" required />
+            <select id="editPadCategory" required></select>
           </div>
           <div class="field-group">
             <label for="editPadColor">Cor</label>

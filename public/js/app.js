@@ -71,7 +71,6 @@ const el = {
 
   // Soundpad Deck
   categoryTabs: document.getElementById('categoryTabs'),
-  categorySuggestions: document.getElementById('categorySuggestions'),
   padGrid: document.getElementById('padGrid'),
   dropZone: document.getElementById('dropZone'),
   dropOverlay: document.getElementById('dropOverlay'),
@@ -969,25 +968,58 @@ function getAllCategories() {
   return list;
 }
 
-function syncCategorySuggestions(cats) {
-  if (!el.categorySuggestions) return;
-  const baseDefaults = ['Custom', 'Meme', '8D Troll', 'Valorant', 'Discord', 'Música'];
-  const merged = [...new Set([...cats, ...baseDefaults])];
-  el.categorySuggestions.innerHTML = '';
-  for (const c of merged) {
+let pendingCategorySelectTarget = null;
+
+function populateCategorySelect(selectEl, cats, selectedValue = '') {
+  if (!selectEl) return;
+  const prev = selectedValue || selectEl.value;
+  selectEl.innerHTML = '';
+  for (const c of cats) {
     const opt = document.createElement('option');
     opt.value = c;
-    el.categorySuggestions.appendChild(opt);
+    opt.textContent = c;
+    selectEl.appendChild(opt);
+  }
+  const addOpt = document.createElement('option');
+  addOpt.value = '__new__';
+  addOpt.textContent = '+ Criar nova categoria...';
+  selectEl.appendChild(addOpt);
+
+  if (prev && cats.includes(prev)) {
+    selectEl.value = prev;
+  } else if (cats.length > 0) {
+    selectEl.value = cats[0];
   }
 }
 
-function openCategoryModal() {
+function syncCategorySuggestions(cats) {
+  const baseDefaults = ['Custom', 'Meme', '8D Troll', 'Valorant', 'Discord', 'Música'];
+  const merged = [];
+  const seen = new Set();
+  for (const c of [...cats, ...baseDefaults]) {
+    const clean = String(c || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(clean);
+  }
+  populateCategorySelect(el.uploadPadCategory, merged);
+  populateCategorySelect(el.editPadCategory, merged);
+}
+
+function openCategoryModal(targetSelectEl = null) {
+  pendingCategorySelectTarget = targetSelectEl;
   el.categoryForm.reset();
   el.categoryModal.classList.remove('hidden');
   setTimeout(() => el.newCategoryName?.focus(), 30);
 }
 
 function closeCategoryModal() {
+  if (pendingCategorySelectTarget && pendingCategorySelectTarget.value === '__new__') {
+    pendingCategorySelectTarget.value = pendingCategorySelectTarget.options[0]?.value || 'Custom';
+  }
+  pendingCategorySelectTarget = null;
   el.categoryModal.classList.add('hidden');
 }
 
@@ -1040,7 +1072,7 @@ function renderCategories() {
   addCatBtn.className = 'tab-btn tab-btn-add';
   addCatBtn.textContent = '+ Nova Categoria';
   addCatBtn.title = 'Criar uma nova categoria para organizar seus sons';
-  addCatBtn.addEventListener('click', openCategoryModal);
+  addCatBtn.addEventListener('click', () => openCategoryModal(null));
   el.categoryTabs.appendChild(addCatBtn);
 }
 
@@ -1184,7 +1216,11 @@ async function setPendingUploadFile(file) {
 
 function openUploadModal(preselectedFile = null) {
   el.uploadPadForm.reset();
-  el.uploadPadCategory.value = state.activeCategory !== 'Todos' ? state.activeCategory : 'Custom';
+  syncCategorySuggestions(getAllCategories());
+  const defaultCat = state.activeCategory !== 'Todos' ? state.activeCategory : 'Custom';
+  if ([...el.uploadPadCategory.options].some((o) => o.value === defaultCat)) {
+    el.uploadPadCategory.value = defaultCat;
+  }
   el.uploadPadColor.value = '#8b5cf6';
   el.uploadPadVolume.value = '1';
   el.valUploadVolume.textContent = '100%';
@@ -1310,9 +1346,17 @@ async function saveTtsAsPad() {
 
 // Edit Pad Modal
 function openEditModal(pad) {
+  syncCategorySuggestions(getAllCategories());
   el.editPadId.value = pad.id;
   el.editPadName.value = pad.name;
-  el.editPadCategory.value = pad.category || 'Custom';
+  const padCat = pad.category || 'Custom';
+  if (![...el.editPadCategory.options].some((o) => o.value === padCat)) {
+    const opt = document.createElement('option');
+    opt.value = padCat;
+    opt.textContent = padCat;
+    el.editPadCategory.insertBefore(opt, el.editPadCategory.firstChild);
+  }
+  el.editPadCategory.value = padCat;
   el.editPadColor.value = pad.color || '#8b5cf6';
   el.editPadHotkey.value = pad.hotkey || '';
   el.editPadSpatial.value = pad.spatialMode || 'normal';
@@ -1413,6 +1457,12 @@ el.btnDockMonitor.addEventListener('click', () => toggleMonitor());
 el.btnMonitorSwitchCard.addEventListener('click', () => toggleMonitor());
 
 // Create Category Modal Events
+el.uploadPadCategory?.addEventListener('change', () => {
+  if (el.uploadPadCategory.value === '__new__') openCategoryModal(el.uploadPadCategory);
+});
+el.editPadCategory?.addEventListener('change', () => {
+  if (el.editPadCategory.value === '__new__') openCategoryModal(el.editPadCategory);
+});
 el.btnCloseCategoryModal?.addEventListener('click', closeCategoryModal);
 el.btnCancelCategory?.addEventListener('click', closeCategoryModal);
 el.categoryModal?.addEventListener('click', (e) => { if (e.target === el.categoryModal) closeCategoryModal(); });
@@ -1420,6 +1470,7 @@ el.categoryForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = el.newCategoryName.value.trim();
   if (!name) return;
+  const targetSelect = pendingCategorySelectTarget;
   try {
     const res = await fetch('/api/sounds/categories', {
       method: 'POST',
@@ -1428,10 +1479,17 @@ el.categoryForm?.addEventListener('submit', async (e) => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Erro ao criar categoria.');
+    const createdName = data.name || name;
+    pendingCategorySelectTarget = null;
     closeCategoryModal();
-    state.activeCategory = data.name || name;
+    if (!targetSelect) {
+      state.activeCategory = createdName;
+    }
     await loadLibrary();
-    showToast(`Categoria "${state.activeCategory}" criada!`);
+    if (targetSelect) {
+      targetSelect.value = createdName;
+    }
+    showToast(`Categoria "${createdName}" criada!`);
   } catch (err) {
     showToast(err.message);
   }
