@@ -33,6 +33,10 @@ function toElectronAccelerator(combo) {
     if (u === 'SHIFT') return 'Shift';
     if (/^NUMPAD([0-9])$/i.test(p)) return `num${p.slice(-1)}`;
     if (/^F([1-9]|1[0-2])$/i.test(p)) return u;
+    if (u === 'SPACE') return 'Space';
+    if (['INSERT', 'DELETE', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN', 'UP', 'DOWN', 'LEFT', 'RIGHT'].includes(u)) {
+      return p.charAt(0).toUpperCase() + p.slice(1);
+    }
     if (p.length === 1) return u;
     return p;
   };
@@ -48,7 +52,7 @@ class ElectronHotkeyBridge {
     this.onTrigger = null;
   }
 
-  sync(pads, enabled = true) {
+  sync(pads, enabled = true, settings = {}) {
     if (!app.isReady()) return;
     globalShortcut.unregisterAll();
     this.count = 0;
@@ -59,28 +63,28 @@ class ElectronHotkeyBridge {
       return;
     }
 
-    // Built-in Stop All shortcut
-    try {
-      const stopOk = globalShortcut.register('CommandOrControl+Alt+num0', () => {
-        this.onTrigger?.({ type: 'stop-all', hotkey: 'Ctrl+Alt+Numpad0' });
-      });
-      if (stopOk) this.count++;
-    } catch {
-      // Ignore conflict
-    }
-
-    for (const pad of pads) {
-      if (!pad.hotkey) continue;
-      const acc = toElectronAccelerator(pad.hotkey);
-      if (!acc) continue;
+    const registerOne = (combo, eventObj) => {
+      if (!combo) return;
+      const acc = toElectronAccelerator(combo);
+      if (!acc) return;
       try {
         const ok = globalShortcut.register(acc, () => {
-          this.onTrigger?.({ type: 'pad', padId: pad.id, hotkey: pad.hotkey });
+          this.onTrigger?.({ ...eventObj, hotkey: combo });
         });
         if (ok) this.count++;
       } catch (err) {
         this.lastError = err.message;
       }
+    };
+
+    const stopCombo = settings.stopAllHotkey !== undefined ? settings.stopAllHotkey : 'Ctrl+Alt+Numpad0';
+    registerOne(stopCombo, { type: 'stop-all' });
+    registerOne(settings.toggleVoiceHotkey, { type: 'toggle-voice' });
+    registerOne(settings.toggleMicHotkey, { type: 'toggle-mic' });
+
+    for (const pad of pads) {
+      if (!pad.hotkey) continue;
+      registerOne(pad.hotkey, { type: 'pad', padId: pad.id });
     }
 
     this.active = this.count > 0;

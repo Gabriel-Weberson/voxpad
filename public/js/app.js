@@ -29,6 +29,7 @@ const engine = new VoxAudioEngine();
 const state = {
   pads: [],
   categories: [],
+  serverSettings: {},
   activeCategory: 'Todos',
   activeView: 'deck',
   allowOverlap: false,
@@ -167,6 +168,12 @@ const el = {
   // Drawer System
   btnHotkeysToggle: document.getElementById('btnHotkeysToggle'),
   hotkeyLabel: document.getElementById('hotkeyLabel'),
+  hotkeyStopAll: document.getElementById('hotkeyStopAll'),
+  btnClearHotkeyStopAll: document.getElementById('btnClearHotkeyStopAll'),
+  hotkeyToggleVoice: document.getElementById('hotkeyToggleVoice'),
+  btnClearHotkeyToggleVoice: document.getElementById('btnClearHotkeyToggleVoice'),
+  hotkeyToggleMic: document.getElementById('hotkeyToggleMic'),
+  btnClearHotkeyToggleMic: document.getElementById('btnClearHotkeyToggleMic'),
   btnRestorePresets: document.getElementById('btnRestorePresets'),
 
   // Bottom Control Dock
@@ -204,6 +211,7 @@ const el = {
   uploadPadCategory: document.getElementById('uploadPadCategory'),
   uploadPadColor: document.getElementById('uploadPadColor'),
   uploadPadHotkey: document.getElementById('uploadPadHotkey'),
+  btnClearUploadHotkey: document.getElementById('btnClearUploadHotkey'),
   uploadPadSpatial: document.getElementById('uploadPadSpatial'),
   uploadPadVolume: document.getElementById('uploadPadVolume'),
   valUploadVolume: document.getElementById('valUploadVolume'),
@@ -236,6 +244,7 @@ const el = {
   editPadCategory: document.getElementById('editPadCategory'),
   editPadColor: document.getElementById('editPadColor'),
   editPadHotkey: document.getElementById('editPadHotkey'),
+  btnClearEditHotkey: document.getElementById('btnClearEditHotkey'),
   editPadSpatial: document.getElementById('editPadSpatial'),
   editPadVolume: document.getElementById('editPadVolume'),
   valEditVolume: document.getElementById('valEditVolume'),
@@ -1102,8 +1111,110 @@ async function loadLibrary() {
   const data = await res.json();
   state.pads = data.pads || [];
   state.categories = Array.isArray(data.categories) ? data.categories : [];
+  if (data.settings) {
+    state.serverSettings = data.settings;
+    syncServerSettingsUI(data.settings);
+  }
   renderCategories();
   renderPads();
+}
+
+function syncServerSettingsUI(s = {}) {
+  if (el.hotkeyStopAll) el.hotkeyStopAll.value = s.stopAllHotkey ?? 'Ctrl+Alt+Numpad0';
+  if (el.hotkeyToggleVoice) el.hotkeyToggleVoice.value = s.toggleVoiceHotkey || '';
+  if (el.hotkeyToggleMic) el.hotkeyToggleMic.value = s.toggleMicHotkey || '';
+}
+
+async function saveServerSettings(patch, toastMsg = '') {
+  const res = await fetch('/api/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Falha ao salvar configuração.');
+  if (data.settings) {
+    state.serverSettings = data.settings;
+    syncServerSettingsUI(data.settings);
+  }
+  if (data.hotkeys) syncHotkeysUI(data.hotkeys);
+  if (toastMsg) showToast(toastMsg);
+}
+
+function keyEventToCombo(e) {
+  const ignoredCodes = new Set([
+    'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight',
+    'ShiftLeft', 'ShiftRight', 'MetaLeft', 'MetaRight',
+    'CapsLock', 'Tab', 'ContextMenu', 'Unidentified', ''
+  ]);
+  if (ignoredCodes.has(e.code)) return null;
+
+  let mainKey = '';
+  if (/^Numpad([0-9])$/.test(e.code)) mainKey = e.code;
+  else if (/^F([1-9]|1[0-2])$/.test(e.code)) mainKey = e.code;
+  else if (/^Digit([0-9])$/.test(e.code)) mainKey = e.code.slice(5);
+  else if (/^Key([A-Z])$/.test(e.code)) mainKey = e.code.slice(3);
+  else if (['Space', 'Insert', 'Delete', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.code)) mainKey = e.code;
+  else if (e.code.startsWith('Arrow')) mainKey = e.code.slice(5);
+  else return null;
+
+  const parts = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+
+  // Require a modifier for letter/digit/Space keys so normal typing isn't hijacked globally
+  const needsModifier = !/^F([1-9]|1[0-2])$/.test(mainKey) && !/^Numpad/.test(mainKey) && !['Insert', 'Home', 'End', 'PageUp', 'PageDown'].includes(mainKey);
+  if (needsModifier && parts.length === 0) {
+    return { error: 'Use Ctrl, Alt ou Shift com essa tecla (ou use F1..F12 / Numpad).' };
+  }
+
+  parts.push(mainKey);
+  return { combo: parts.join('+') };
+}
+
+function attachHotkeyRecorder(inputEl, clearBtnEl, onChange) {
+  if (!inputEl) return;
+  const origPlaceholder = inputEl.placeholder;
+
+  inputEl.addEventListener('focus', () => {
+    inputEl.classList.add('recording');
+    inputEl.placeholder = 'Pressione a combinação agora...';
+  });
+
+  inputEl.addEventListener('blur', () => {
+    inputEl.classList.remove('recording');
+    inputEl.placeholder = origPlaceholder;
+  });
+
+  inputEl.addEventListener('keydown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === 'Escape') {
+      inputEl.blur();
+      return;
+    }
+    if (e.code === 'Backspace') {
+      inputEl.value = '';
+      inputEl.blur();
+      onChange?.('');
+      return;
+    }
+    const parsed = keyEventToCombo(e);
+    if (!parsed) return;
+    if (parsed.error) {
+      showToast(parsed.error);
+      return;
+    }
+    inputEl.value = parsed.combo;
+    inputEl.blur();
+    onChange?.(parsed.combo);
+  });
+
+  clearBtnEl?.addEventListener('click', () => {
+    inputEl.value = '';
+    onChange?.('');
+  });
 }
 
 function getAllCategories() {
@@ -1531,6 +1642,8 @@ function connectEventStream() {
   es.addEventListener('hotkey', (ev) => {
     const data = JSON.parse(ev.data || '{}');
     if (data.type === 'stop-all') return stopEverything({ showFeedback: true });
+    if (data.type === 'toggle-voice') return toggleRvcVoiceLive();
+    if (data.type === 'toggle-mic') return toggleMicPassthrough();
     if (data.type === 'pad' && data.padId) {
       const pad = state.pads.find((p) => p.id === data.padId);
       if (pad) triggerPad(pad);
@@ -1544,17 +1657,23 @@ window.addEventListener('keydown', (e) => {
     if (el.settingsDrawer.classList.contains('open')) return closeDrawer();
     return stopEverything({ showFeedback: true });
   }
-  const parts = [];
-  if (e.ctrlKey) parts.push('Ctrl');
-  if (e.altKey) parts.push('Alt');
-  if (e.shiftKey) parts.push('Shift');
-  parts.push(e.code.replace(/^Digit/, '').replace(/^Key/, ''));
-  const combo = parts.join('+');
-  if (combo === 'Ctrl+Alt+Numpad0') {
+  const parsed = keyEventToCombo(e);
+  if (!parsed || !parsed.combo) return;
+  const combo = parsed.combo.toLowerCase();
+  const stopHk = (state.serverSettings.stopAllHotkey || 'Ctrl+Alt+Numpad0').toLowerCase();
+  if (stopHk && combo === stopHk) {
     e.preventDefault();
     return stopEverything({ showFeedback: true });
   }
-  const match = state.pads.find((p) => p.hotkey && p.hotkey.toLowerCase() === combo.toLowerCase());
+  if (state.serverSettings.toggleVoiceHotkey && combo === state.serverSettings.toggleVoiceHotkey.toLowerCase()) {
+    e.preventDefault();
+    return toggleRvcVoiceLive();
+  }
+  if (state.serverSettings.toggleMicHotkey && combo === state.serverSettings.toggleMicHotkey.toLowerCase()) {
+    e.preventDefault();
+    return toggleMicPassthrough();
+  }
+  const match = state.pads.find((p) => p.hotkey && p.hotkey.toLowerCase() === combo);
   if (match) {
     e.preventDefault();
     triggerPad(match);
@@ -1592,6 +1711,18 @@ el.btnHotkeysToggle.addEventListener('click', async () => {
   const data = await res.json();
   syncHotkeysUI(data.hotkeys);
   showToast(next ? 'Atalhos globais ATIVADOS.' : 'Atalhos globais DESATIVADOS.');
+});
+
+attachHotkeyRecorder(el.uploadPadHotkey, el.btnClearUploadHotkey);
+attachHotkeyRecorder(el.editPadHotkey, el.btnClearEditHotkey);
+attachHotkeyRecorder(el.hotkeyStopAll, el.btnClearHotkeyStopAll, (combo) => {
+  saveServerSettings({ stopAllHotkey: combo }, combo ? `Atalho Parar Tudo salvo: ${combo}` : 'Atalho Parar Tudo removido.').catch((e) => showToast(e.message));
+});
+attachHotkeyRecorder(el.hotkeyToggleVoice, el.btnClearHotkeyToggleVoice, (combo) => {
+  saveServerSettings({ toggleVoiceHotkey: combo }, combo ? `Atalho Voz IA salvo: ${combo}` : 'Atalho Voz IA removido.').catch((e) => showToast(e.message));
+});
+attachHotkeyRecorder(el.hotkeyToggleMic, el.btnClearHotkeyToggleMic, (combo) => {
+  saveServerSettings({ toggleMicHotkey: combo }, combo ? `Atalho Mic Normal salvo: ${combo}` : 'Atalho Mic Normal removido.').catch((e) => showToast(e.message));
 });
 
 el.btnOverlapToggle.addEventListener('click', () => {

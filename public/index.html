@@ -505,12 +505,33 @@
           <div class="drawer-card-row">
             <div>
               <strong>Atalhos Globais no Windows</strong>
-              <p class="card-sub">Dispare sons dentro de qualquer jogo ou app (<code>Ctrl+Alt+Num1..9</code> e <code>Num0</code> para parar)</p>
+              <p class="card-sub">Dispare sons e alterne Voz IA dentro de qualquer jogo ou app</p>
             </div>
             <button id="btnHotkeysToggle" class="switch-btn on" aria-pressed="true">
               <span class="switch-thumb"></span>
               <span id="hotkeyLabel" class="switch-text">ON</span>
             </button>
+          </div>
+          <div class="field-group">
+            <label for="hotkeyStopAll">Atalho: Parar Todos os Sons</label>
+            <div class="hotkey-recorder-wrap">
+              <input type="text" id="hotkeyStopAll" class="hotkey-input" readonly placeholder="Clique e pressione uma tecla..." />
+              <button type="button" id="btnClearHotkeyStopAll" class="btn-icon hotkey-clear" title="Limpar atalho">✕</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="hotkeyToggleVoice">Atalho: Ligar / Desligar Voz IA</label>
+            <div class="hotkey-recorder-wrap">
+              <input type="text" id="hotkeyToggleVoice" class="hotkey-input" readonly placeholder="Clique e pressione uma tecla..." />
+              <button type="button" id="btnClearHotkeyToggleVoice" class="btn-icon hotkey-clear" title="Limpar atalho">✕</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="hotkeyToggleMic">Atalho: Ligar / Desligar Mic Normal</label>
+            <div class="hotkey-recorder-wrap">
+              <input type="text" id="hotkeyToggleMic" class="hotkey-input" readonly placeholder="Clique e pressione uma tecla..." />
+              <button type="button" id="btnClearHotkeyToggleMic" class="btn-icon hotkey-clear" title="Limpar atalho">✕</button>
+            </div>
           </div>
         </div>
 
@@ -588,7 +609,10 @@
         <div class="two-col">
           <div class="field-group">
             <label for="uploadPadHotkey">Atalho Global (opcional)</label>
-            <input type="text" id="uploadPadHotkey" placeholder="Ex.: Ctrl+Alt+Numpad7" />
+            <div class="hotkey-recorder-wrap">
+              <input type="text" id="uploadPadHotkey" class="hotkey-input" readonly placeholder="Clique e pressione as teclas..." />
+              <button type="button" id="btnClearUploadHotkey" class="btn-icon hotkey-clear" title="Limpar atalho">✕</button>
+            </div>
           </div>
           <div class="field-group">
             <label for="uploadPadSpatial">Efeito Espacial</label>
@@ -666,8 +690,11 @@
         </div>
         <div class="two-col">
           <div class="field-group">
-            <label for="editPadHotkey">Atalho Global (Ex.: Ctrl+Alt+Numpad1)</label>
-            <input type="text" id="editPadHotkey" placeholder="Ctrl+Alt+Numpad1" />
+            <label for="editPadHotkey">Atalho Global (opcional)</label>
+            <div class="hotkey-recorder-wrap">
+              <input type="text" id="editPadHotkey" class="hotkey-input" readonly placeholder="Clique e pressione as teclas..." />
+              <button type="button" id="btnClearEditHotkey" class="btn-icon hotkey-clear" title="Limpar atalho">✕</button>
+            </div>
           </div>
           <div class="field-group">
             <label for="editPadSpatial">Modo Espacial Padrão</label>

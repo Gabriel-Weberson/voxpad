@@ -70,10 +70,10 @@ export async function startVoxPadServer({
   function refreshHotkeys() {
     const lib = loadLibrary();
     if (externalHotkeyProvider) {
-      externalHotkeyProvider.sync(lib.pads, hotkeysEnabled);
+      externalHotkeyProvider.sync(lib.pads, hotkeysEnabled, lib.settings);
     } else if (hotkeyManager) {
       if (hotkeysEnabled && lib.settings.globalHotkeysEnabled) {
-        hotkeyManager.start(lib.pads);
+        hotkeyManager.start(lib.pads, lib.settings);
       } else {
         hotkeyManager.stop();
       }
@@ -103,6 +103,20 @@ export async function startVoxPadServer({
       canPickFolder: typeof pickFolder === 'function',
       hotkeys: getHotkeyStatus()
     });
+  });
+
+  app.get('/api/settings', (_req, res) => {
+    const lib = loadLibrary();
+    res.json({ settings: lib.settings, hotkeys: getHotkeyStatus() });
+  });
+
+  app.patch('/api/settings', (req, res) => {
+    const updated = updateSettings(req.body || {});
+    if (req.body?.globalHotkeysEnabled !== undefined) {
+      hotkeysEnabled = Boolean(req.body.globalHotkeysEnabled);
+    }
+    refreshHotkeys();
+    res.json({ settings: updated, hotkeys: getHotkeyStatus() });
   });
 
   app.post('/api/hotkeys/toggle', (req, res) => {

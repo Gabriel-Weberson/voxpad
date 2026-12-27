@@ -40,7 +40,14 @@ const VK_MAP = {
   '6': 0x36,
   '7': 0x37,
   '8': 0x38,
-  '9': 0x39
+  '9': 0x39,
+  Space: 0x20,
+  Insert: 0x2d,
+  Delete: 0x2e,
+  Home: 0x24,
+  End: 0x23,
+  PageUp: 0x21,
+  PageDown: 0x22
 };
 
 const MOD_ALT = 0x0001;
@@ -76,7 +83,7 @@ export class GlobalHotkeyManager extends EventEmitter {
     this.lastError = null;
   }
 
-  start(pads) {
+  start(pads, settings = {}) {
     this.stop();
 
     if (process.platform !== 'win32') {
@@ -88,18 +95,23 @@ export class GlobalHotkeyManager extends EventEmitter {
     this.bindings.clear();
     let id = 1;
 
-    // Built-in Stop All hotkey: Ctrl+Alt+Numpad0
-    specs.push(`${id}|${MOD_CONTROL | MOD_ALT | MOD_NOREPEAT}|${VK_MAP.Numpad0}`);
-    this.bindings.set(id, { type: 'stop-all', hotkey: 'Ctrl+Alt+Numpad0' });
-    id++;
+    const addBinding = (combo, eventObj) => {
+      if (!combo) return;
+      const parsed = parseHotkey(combo);
+      if (!parsed) return;
+      specs.push(`${id}|${parsed.mods}|${parsed.vk}`);
+      this.bindings.set(id, { ...eventObj, hotkey: combo });
+      id++;
+    };
+
+    const stopCombo = settings.stopAllHotkey !== undefined ? settings.stopAllHotkey : 'Ctrl+Alt+Numpad0';
+    addBinding(stopCombo, { type: 'stop-all' });
+    addBinding(settings.toggleVoiceHotkey, { type: 'toggle-voice' });
+    addBinding(settings.toggleMicHotkey, { type: 'toggle-mic' });
 
     for (const pad of pads) {
       if (!pad.hotkey) continue;
-      const parsed = parseHotkey(pad.hotkey);
-      if (!parsed) continue;
-      specs.push(`${id}|${parsed.mods}|${parsed.vk}`);
-      this.bindings.set(id, { type: 'pad', padId: pad.id, hotkey: pad.hotkey });
-      id++;
+      addBinding(pad.hotkey, { type: 'pad', padId: pad.id });
     }
 
     if (specs.length === 0) return;

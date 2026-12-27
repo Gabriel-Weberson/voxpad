@@ -23,6 +23,11 @@ export function getDataPaths() {
 
 const DEFAULT_SETTINGS = {
   globalHotkeysEnabled: true,
+  stopAllHotkey: 'Ctrl+Alt+Numpad0',
+  toggleVoiceHotkey: '',
+  toggleMicHotkey: '',
+  minimizeToTrayOnClose: true,
+  startMinimized: false,
   defaultSpatialMode: 'normal',
   orbitSpeedHz: 0.35,
   reverbWet: 0.22,
@@ -132,7 +137,19 @@ export function deletePad(id) {
 
 export function updateSettings(patch) {
   const lib = loadLibrary();
-  const allowed = ['globalHotkeysEnabled', 'defaultSpatialMode', 'orbitSpeedHz', 'reverbWet', 'rvcDir', 'rvcUrl'];
+  const allowed = [
+    'globalHotkeysEnabled',
+    'stopAllHotkey',
+    'toggleVoiceHotkey',
+    'toggleMicHotkey',
+    'minimizeToTrayOnClose',
+    'startMinimized',
+    'defaultSpatialMode',
+    'orbitSpeedHz',
+    'reverbWet',
+    'rvcDir',
+    'rvcUrl'
+  ];
   for (const key of allowed) {
     if (patch[key] !== undefined) {
       lib.settings[key] = patch[key];

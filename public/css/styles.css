@@ -1028,6 +1028,27 @@ textarea { resize: vertical; min-height: 68px; }
 .field-group label { font-size: 0.74rem; font-weight: 600; color: var(--text-muted); }
 .hint-inline { font-weight: 500; color: #64748b; font-size: 0.7rem; }
 
+.hotkey-recorder-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.hotkey-input {
+  cursor: pointer;
+  padding-right: 30px !important;
+  font-weight: 600;
+}
+.hotkey-input.recording {
+  border-color: var(--cyan) !important;
+  box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.25);
+  color: #67e8f9;
+}
+.hotkey-clear {
+  position: absolute;
+  right: 4px;
+  font-size: 0.78rem;
+}
+
 .slider-row {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr) 52px;
