@@ -5,6 +5,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { loadLibrary, updateSettings } from './store.js';
 
 const DEFAULT_RVC_URL = 'http://127.0.0.1:18888';
+const RVC_STDOUT_LOG = path.join(os.tmpdir(), 'voxpad-rvc-stdout.log');
+const RVC_STDERR_LOG = path.join(os.tmpdir(), 'voxpad-rvc-stderr.log');
+const RVC_PID_FILE = path.join(os.tmpdir(), 'voxpad-rvc.pid');
 
 /**
  * Resolves the folder containing MMVCServerSIO.exe (checks chosen dir and 1 level deep).
@@ -59,6 +62,53 @@ export function autoDetectRvcDir() {
 }
 
 /**
+ * Checks whether a PyTorch .pt file is a complete, non-truncated ZIP archive (contains ZIP EOCD).
+ * Prevents W-Okada from crashing/hanging on truncated pretrain downloads such as pretrain/rmvpe.pt.
+ */
+function isValidPyTorchZip(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    const stat = fs.statSync(filePath);
+    if (stat.size < 1024) return false;
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const head = Buffer.alloc(4);
+      fs.readSync(fd, head, 0, 4, 0);
+      // Modern PyTorch checkpoints are ZIP files starting with "PK"
+      if (head[0] !== 0x50 || head[1] !== 0x4b) return true;
+      const scanLen = Math.min(65536, stat.size);
+      const tail = Buffer.alloc(scanLen);
+      fs.readSync(fd, tail, 0, scanLen, stat.size - scanLen);
+      return tail.includes(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Maps f0Detector safely when pretrain/rmvpe.pt is missing or corrupted on disk.
+ * Falls back to rmvpe_onnx (GPU ONNX) if pretrain/rmvpe.onnx is present, else fcpe.
+ */
+function resolveSafeF0Detector(rvcDir, desiredF0) {
+  const f0 = String(desiredF0 || '').trim();
+  if (f0 !== 'rmvpe') return f0 || 'rmvpe_onnx';
+
+  const rmvpePt = path.join(rvcDir, 'pretrain', 'rmvpe.pt');
+  if (isValidPyTorchZip(rmvpePt)) {
+    return 'rmvpe';
+  }
+
+  const rmvpeOnnx = path.join(rvcDir, 'pretrain', 'rmvpe.onnx');
+  if (fs.existsSync(rmvpeOnnx) && fs.statSync(rmvpeOnnx).size > 1024 * 1024) {
+    return 'rmvpe_onnx';
+  }
+  return 'fcpe';
+}
+
+/**
  * Parses MMVCServerSIO.exe arguments from start_http.bat if available,
  * falling back to standard W-Okada v1.5.3.18a headless HTTP flags.
  */
@@ -80,31 +130,43 @@ function buildRvcArgs(rvcDir) {
     '--samples', 'samples.json'
   ];
 
+  let tokens = fallback;
   const batPath = path.join(rvcDir, 'start_http.bat');
-  if (!fs.existsSync(batPath)) return fallback;
-
-  try {
-    // Join Windows batch multiline continuations (trailing ^) before searching
-    const content = fs.readFileSync(batPath, 'utf-8').replace(/\^\s*\r?\n/g, ' ');
-    const line = content
-      .split(/\r?\n/)
-      .find((l) => /MMVCServerSIO\.exe/i.test(l) && !/^\s*(rem|::)/i.test(l));
-    if (!line) return fallback;
-
-    const afterExe = line.replace(/^.*?MMVCServerSIO\.exe["']?\s*/i, '').trim();
-    if (!afterExe) return fallback;
-
-    const tokens = [];
-    const regex = /"([^"]*)"|'([^']*)'|(\S+)/g;
-    let m;
-    while ((m = regex.exec(afterExe)) !== null) {
-      const tok = m[1] ?? m[2] ?? m[3];
-      if (tok && tok !== '^') tokens.push(tok);
+  if (fs.existsSync(batPath)) {
+    try {
+      // Join Windows batch multiline continuations (trailing ^) before searching
+      const content = fs.readFileSync(batPath, 'utf-8').replace(/\^\s*\r?\n/g, ' ');
+      const line = content
+        .split(/\r?\n/)
+        .find((l) => /MMVCServerSIO\.exe/i.test(l) && !/^\s*(rem|::)/i.test(l));
+      if (line) {
+        const afterExe = line.replace(/^.*?MMVCServerSIO\.exe["']?\s*/i, '').trim();
+        if (afterExe) {
+          const parsed = [];
+          const regex = /"([^"]*)"|'([^']*)'|(\S+)/g;
+          let m;
+          while ((m = regex.exec(afterExe)) !== null) {
+            const tok = m[1] ?? m[2] ?? m[3];
+            if (tok && tok !== '^') parsed.push(tok);
+          }
+          if (parsed.length >= 4) tokens = parsed;
+        }
+      }
+    } catch {
+      tokens = fallback;
     }
-    return tokens.length >= 4 ? tokens : fallback;
-  } catch {
-    return fallback;
   }
+
+  const finalArgs = [...tokens];
+  // Ensure rmvpe_onnx path is passed explicitly when available
+  const rmvpeOnnxPath = path.join(rvcDir, 'pretrain', 'rmvpe.onnx');
+  if (!finalArgs.includes('--rmvpe_onnx') && fs.existsSync(rmvpeOnnxPath)) {
+    finalArgs.push('--rmvpe_onnx', 'pretrain/rmvpe.onnx');
+  }
+  if (!finalArgs.includes('--logLevel')) {
+    finalArgs.push('--logLevel', 'info');
+  }
+  return finalArgs;
 }
 
 /**
@@ -163,22 +225,22 @@ export function startNativeClientWindowHider() {
 }
 
 /**
- * Deduplicates PortAudio devices across Windows host APIs (MME, DirectSound, WASAPI, WDM-KS).
- * Prefers Windows DirectSound (handles mismatched USB/VB-Cable sample rates automatically in
- * W-Okada server mode without silent failures), falling back to WASAPI/MME only if absent.
+ * Deduplicates PortAudio devices across Windows host APIs (WASAPI, DirectSound, MME, WDM-KS).
+ * Prefers Windows WASAPI (lowest latency, native 48 kHz matching VB-Cable & RVC 48k models,
+ * paired with automatic per-device sample rate sync in updateMany), falling back to DirectSound/MME.
  */
 function cleanAudioDeviceList(rawList) {
   if (!Array.isArray(rawList)) return [];
 
   const isJunk = (name) =>
-    /mapeador de som|sound mapper|driver de som prim|primary sound|wdm-ks|virtual desktop|steam streaming/i.test(
+    /mapeador de som|sound mapper|driver de som prim|driver de captura de som prim|primary sound|wdm-ks|virtual desktop|steam streaming/i.test(
       name || ''
     );
 
   const apiScore = (hostApi) => {
     const h = (hostApi || '').toLowerCase();
-    if (h.includes('directsound')) return 3;
-    if (h.includes('wasapi')) return 2;
+    if (h.includes('wasapi')) return 3;
+    if (h.includes('directsound')) return 2;
     if (h.includes('mme')) return 1;
     return 0; // Skip WDM-KS (unstable)
   };
@@ -211,7 +273,7 @@ function cleanAudioDeviceList(rawList) {
     const score = apiScore(d.hostAPI);
     if (score === 0) continue;
 
-    // Prefer CABLE Input (2ch stereo) over CABLE In 16ch when both exist in DirectSound
+    // Prefer CABLE Input (2ch stereo) over CABLE In 16ch
     const bonus = /cable input/i.test(d.name) && !/16ch/i.test(d.name) ? 0.5 : 0;
     const totalScore = score + bonus;
 
@@ -223,6 +285,7 @@ function cleanAudioDeviceList(rawList) {
         name: friendlyLabel(d.name),
         rawName: d.name,
         hostAPI: d.hostAPI || '',
+        defaultSampleRate: Math.round(Number(d.default_samplerate) || 48000),
         totalScore
       });
     }
@@ -244,7 +307,8 @@ function cleanAudioDeviceList(rawList) {
 /**
  * Prevents MMVCServerSIO v1.5.3.18a from crashing/hanging on boot due to:
  * 1) Stale PortAudio device IDs or serverAudioStated=1 in stored_setting.json after reboot.
- * 2) Incompatible RVC v2 .index files crashing faiss ("Loading index..." infinite hang) in model_dir/<slot>/params.json.
+ * 2) Truncated/corrupted pretrain/rmvpe.pt referenced by f0Detector="rmvpe" in stored_setting.json.
+ * 3) Incompatible RVC v2 .index files crashing faiss ("Loading index..." infinite hang) in model_dir/<slot>/params.json.
  */
 function sanitizeStoredSettings(rvcDir) {
   const settingsPath = path.join(rvcDir, 'stored_setting.json');
@@ -259,6 +323,11 @@ function sanitizeStoredSettings(rvcDir) {
         parsed.serverOutputDeviceId = -1;
         parsed.serverMonitorDeviceId = -1;
         parsed.indexRatio = 0;
+        if (parsed.silentThreshold !== undefined) {
+          const st = Number(parsed.silentThreshold);
+          parsed.silentThreshold = Number.isFinite(st) ? st : 0.00001;
+        }
+        parsed.f0Detector = resolveSafeF0Detector(rvcDir, parsed.f0Detector || 'rmvpe_onnx');
         fs.writeFileSync(settingsPath, JSON.stringify(parsed, null, 2), 'utf-8');
       }
     } catch {
@@ -313,7 +382,42 @@ function killGhostRvcProcesses() {
   if (process.platform !== 'win32') return;
   try {
     spawnSync('taskkill', ['/IM', 'MMVCServerSIO.exe', '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    spawnSync('taskkill', ['/IM', 'voice-changer-native-client.exe', '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
   } catch {}
+}
+
+function isPidAlive(pid) {
+  if (!pid || !Number.isInteger(pid)) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readTailFromFile(filePath, maxLines = 10) {
+  try {
+    if (!fs.existsSync(filePath)) return [];
+    const content = fs.readFileSync(filePath, 'utf-8');
+    if (!content) return [];
+    return content
+      .slice(-16384)
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/^INFO:\s+127\.0\.0\.1:\d+\s+-\s+"GET \/assets\//.test(l))
+      .slice(-maxLines)
+      .map((l) => l.slice(0, 220));
+  } catch {
+    return [];
+  }
+}
+
+function findPreferredDefaultSlot(slots) {
+  if (!Array.isArray(slots) || slots.length === 0) return -1;
+  // Prefer user's custom PyTorch .pth models (e.g. egirl, Jett) over built-in Japanese ONNX samples
+  const customPth = slots.find((s) => /\.pth$/i.test(s.modelFile || ''));
+  return customPth ? customPth.slotIndex : slots[0].slotIndex;
 }
 
 export class RvcBridge {
@@ -325,10 +429,39 @@ export class RvcBridge {
     this.logLines = [];
     this.lastError = null;
     this.lastFetchError = null;
+    this._rawDeviceMap = new Map();
+    this._settingsQueue = Promise.resolve();
+    this._cableOutputOverride = null;
+  }
+
+  _enqueue(fn) {
+    const run = this._settingsQueue.then(fn, fn);
+    this._settingsQueue = run.catch(() => {});
+    return run;
+  }
+
+  _findAlternateCableOutputId(currentId) {
+    const cur = this._rawDeviceMap.get(Number(currentId));
+    if (!cur || !/cable in|cable input/i.test(cur.name || '')) return -1;
+    const is16ch = /16ch/i.test(cur.name || '');
+    for (const d of this._rawDeviceMap.values()) {
+      if (d.kind !== 'audiooutput' || d.index === cur.index) continue;
+      if (d.hostAPI !== cur.hostAPI) continue;
+      if (!/cable in|cable input/i.test(d.name || '')) continue;
+      if (/16ch/i.test(d.name || '') !== is16ch) {
+        return d.index;
+      }
+    }
+    return -1;
   }
 
   _readLogTail(maxLines = 14) {
-    return this.logLines.slice(-maxLines);
+    const fileLines = [
+      ...readTailFromFile(RVC_STDERR_LOG, 6),
+      ...readTailFromFile(RVC_STDOUT_LOG, 8)
+    ];
+    const merged = [...this.logLines, ...fileLines];
+    return merged.slice(-maxLines);
   }
 
   _pushLog(chunk) {
@@ -397,13 +530,38 @@ export class RvcBridge {
         return null;
       }
       this.lastFetchError = null;
-      return await res.json();
+      const data = await res.json();
+      if (data && typeof data === 'object') {
+        this._cacheRawDevices(data);
+      }
+      return data;
     } catch (err) {
       this.lastFetchError = err?.cause?.code || err?.message || 'sem resposta';
       return null;
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  _cacheRawDevices(raw) {
+    const all = [
+      ...(Array.isArray(raw.serverAudioInputDevices) ? raw.serverAudioInputDevices : []),
+      ...(Array.isArray(raw.serverAudioOutputDevices) ? raw.serverAudioOutputDevices : [])
+    ];
+    for (const d of all) {
+      if (d && Number.isInteger(d.index)) {
+        this._rawDeviceMap.set(d.index, d);
+      }
+    }
+  }
+
+  _getDeviceSampleRate(deviceId) {
+    const id = Number(deviceId);
+    if (!Number.isInteger(id) || id < 0) return null;
+    const dev = this._rawDeviceMap.get(id);
+    if (!dev) return null;
+    const sr = Math.round(Number(dev.default_samplerate));
+    return sr >= 16000 && sr <= 192000 ? sr : null;
   }
 
   normalizeInfo(raw) {
@@ -417,10 +575,13 @@ export class RvcBridge {
             modelFile: s.modelFile || '',
             indexFile: s.indexFile || '',
             defaultTune: s.defaultTune ?? 0,
-            voiceChangerType: s.voiceChangerType || 'RVC'
+            voiceChangerType: s.voiceChangerType || 'RVC',
+            speakers: s.speakers && typeof s.speakers === 'object' ? s.speakers : {}
           }))
           .filter((s) => Boolean(s.modelFile))
       : [];
+
+    const activeSlot = slots.find((s) => String(s.slotIndex) === String(raw.modelSlotIndex));
 
     const gpus = Array.isArray(raw.gpus)
       ? raw.gpus.map((g) => ({ id: g.id, name: g.name || `GPU ${g.id}`, memory: g.memory || 0 }))
@@ -435,8 +596,12 @@ export class RvcBridge {
       serverAudioStated: Number(raw.serverAudioStated || 0),
       passThrough: Boolean(raw.passThrough),
       modelSlotIndex: raw.modelSlotIndex ?? -1,
+      activeVoiceChangerType: activeSlot?.voiceChangerType || 'RVC',
+      supportsPitchSlider: raw.tran !== undefined || (activeSlot?.voiceChangerType || 'RVC') === 'RVC',
+      dstId: Number(raw.dstId ?? 0),
+      activeSpeakers: activeSlot?.speakers || {},
       tran: Number(raw.tran ?? 0),
-      f0Detector: raw.f0Detector || 'rmvpe',
+      f0Detector: raw.f0Detector || 'rmvpe_onnx',
       serverReadChunkSize: Number(raw.serverReadChunkSize ?? 256),
       extraConvertSize: Number(raw.extraConvertSize ?? 8192),
       indexRatio: Number(raw.indexRatio ?? 0),
@@ -497,40 +662,52 @@ export class RvcBridge {
 
     // Kill any hung ghost MMVCServerSIO holding port 18888 (since fetchInfo already confirmed it's unresponsive)
     killGhostRvcProcesses();
-    // Sanitize stored_setting.json so stale audio device IDs after Windows reboot never crash boot
+    // Sanitize stored_setting.json (stale audio device IDs, corrupted rmvpe.pt, hanging .index files)
     sanitizeStoredSettings(resolved.dir);
+
+    try { fs.rmSync(RVC_STDOUT_LOG, { force: true }); } catch {}
+    try { fs.rmSync(RVC_STDERR_LOG, { force: true }); } catch {}
+    try { fs.rmSync(RVC_PID_FILE, { force: true }); } catch {}
 
     this.starting = true;
     this.lastError = null;
     this.logLines = [];
+    this._cableOutputOverride = null;
     this._pushLog('Iniciando motor GPU em console oculto nativo do Windows...');
     const args = buildRvcArgs(resolved.dir);
 
     // Pre-warm Win32 window hider so voice-changer-native-client is hidden immediately
     this._ensureHiderRunning();
-    await new Promise((r) => setTimeout(r, 800));
+    await new Promise((r) => setTimeout(r, 600));
 
-    // Launch via native PowerShell Start-Process -WindowStyle Hidden so MMVCServerSIO.exe
-    // gets a real hidden Windows console (100% identical to double-clicking start_http.bat,
-    // without inherited Electron handles or CREATE_NO_WINDOW breaking PyInstaller/uvicorn!).
+    // Launch via native PowerShell Start-Process -WindowStyle Hidden with stdio:'ignore'
+    // and write PID to a temp file so child processes NEVER inherit a Node stdout pipe handle
+    // (inherited stdout pipes cause spawnSync/exec to deadlock forever on Windows!).
     const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
     const argListPs = args.map(psQuote).join(', ');
     const launchPs = [
-      `$p = Start-Process -FilePath ${psQuote(resolved.exe)} -ArgumentList @(${argListPs}) -WorkingDirectory ${psQuote(resolved.dir)} -WindowStyle Hidden -PassThru`,
-      'Write-Output $p.Id'
+      `$env:PYTHONUNBUFFERED = '1'`,
+      `$p = Start-Process -FilePath ${psQuote(resolved.exe)} -ArgumentList @(${argListPs}) -WorkingDirectory ${psQuote(resolved.dir)} -RedirectStandardOutput ${psQuote(RVC_STDOUT_LOG)} -RedirectStandardError ${psQuote(RVC_STDERR_LOG)} -WindowStyle Hidden -PassThru`,
+      `[System.IO.File]::WriteAllText(${psQuote(RVC_PID_FILE)}, [string]$p.Id)`
     ].join('\r\n');
 
-    const launchRes = spawnSync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(launchPs, 'utf16le').toString('base64')],
-      { encoding: 'utf8', windowsHide: true }
-    );
+    await new Promise((resolve) => {
+      const launcher = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(launchPs, 'utf16le').toString('base64')],
+        { windowsHide: true, stdio: 'ignore' }
+      );
+      const timer = setTimeout(() => resolve(), 8000);
+      launcher.once('exit', () => { clearTimeout(timer); resolve(); });
+      launcher.once('error', () => { clearTimeout(timer); resolve(); });
+    });
 
-    const pid = Number((launchRes.stdout || '').trim().split(/\r?\n/).pop());
+    const pidText = fs.existsSync(RVC_PID_FILE) ? fs.readFileSync(RVC_PID_FILE, 'utf-8').trim() : '';
+    const pid = Number(pidText);
     if (!Number.isInteger(pid) || pid <= 0) {
       this.starting = false;
       this._stopHider();
-      this.lastError = `Falha ao iniciar MMVCServerSIO.exe: ${(launchRes.stderr || 'PID inválido').trim()}`;
+      this.lastError = 'Falha ao iniciar MMVCServerSIO.exe (PID não gerado pelo launcher).';
       return this.getStatus();
     }
 
@@ -539,24 +716,57 @@ export class RvcBridge {
 
     // Wait up to 60s for MMVCServerSIO HTTP API to finish loading PyTorch + CUDA models
     const deadline = Date.now() + 60000;
+    let exitedChecks = 0;
     while (Date.now() < deadline && this.procPid) {
       const info = await this.fetchInfo(1500);
       if (info) {
         this.starting = false;
         this._pushLog('Motor GPU conectado com sucesso!');
         const normalized = this.normalizeInfo(info);
+
+        // Ensure NVIDIA RTX/GTX GPU is active
         const nvidia = normalized?.gpus.find((g) => /nvidia|rtx|gtx/i.test(g.name));
         if (nvidia && normalized.gpu !== nvidia.id) {
           await this.updateSetting('gpu', nvidia.id).catch(() => {});
         }
+
+        // Ensure a valid f0Detector is active (avoid corrupted rmvpe.pt)
+        const safeF0 = resolveSafeF0Detector(resolved.dir, normalized?.f0Detector);
+        if (normalized && normalized.modelSlotIndex >= 0 && safeF0 !== normalized.f0Detector) {
+          await this.updateSetting('f0Detector', safeF0).catch(() => {});
+        }
+
+        // Auto-load preferred voice model if starting with no slot selected (-1)
+        if (normalized && normalized.modelSlotIndex < 0 && normalized.slots.length > 0) {
+          const defaultSlot = findPreferredDefaultSlot(normalized.slots);
+          if (defaultSlot >= 0) {
+            this._pushLog(`Carregando modelo de voz inicial (slot ${defaultSlot})...`);
+            await this.updateSetting('modelSlotIndex', defaultSlot).catch(() => {});
+            await this.updateSetting('f0Detector', safeF0).catch(() => {});
+          }
+        }
+
         return this.getStatus();
       }
+
+      if (!isPidAlive(pid)) {
+        exitedChecks++;
+        if (exitedChecks >= 2) {
+          this.starting = false;
+          this.procPid = null;
+          const tail = this._readLogTail(6).join(' | ');
+          this.lastError = `O motor RVC encerrou durante a inicialização.${tail ? ` Detalhe: ${tail}` : ''}`;
+          return this.getStatus();
+        }
+      }
+
       await new Promise((r) => setTimeout(r, 1000));
     }
 
     this.starting = false;
     if (!this.lastError) {
-      this.lastError = `O motor RVC não respondeu em 60s (${this.lastFetchError || 'sem resposta'}).`;
+      const errHint = readTailFromFile(RVC_STDOUT_LOG, 4).find((l) => /error|exception|traceback/i.test(l));
+      this.lastError = `O motor RVC não respondeu em 60s (${errHint || this.lastFetchError || 'sem resposta'}).`;
     }
     return this.getStatus();
   }
@@ -581,60 +791,212 @@ export class RvcBridge {
   }
 
   async updateSetting(key, val) {
-    const { rvcUrl } = this.getConfig();
+    const cfg = this.getConfig();
+    let effectiveVal = val;
+
+    if (key === 'f0Detector' && cfg.rvcDir) {
+      effectiveVal = resolveSafeF0Detector(cfg.rvcDir, val);
+    }
+
     const form = new URLSearchParams();
     form.set('key', String(key));
-    form.set('val', String(val));
+    form.set('val', String(effectiveVal));
 
-    const res = await fetch(`${rvcUrl}/update_settings`, {
+    const res = await fetch(`${cfg.rvcUrl}/update_settings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString()
     });
 
     if (!res.ok) {
-      throw new Error(`Motor RVC recusou o ajuste "${key}" (${res.status}).`);
+      throw new Error(`Motor RVC recusou o ajuste "${key}" (HTTP ${res.status}).`);
     }
-    return await res.json();
+
+    const data = await res.json();
+    // W-Okada returns HTTP 200 with JSON null when a Python exception occurs inside /update_settings
+    if (data === null || typeof data !== 'object') {
+      const errLine = readTailFromFile(RVC_STDOUT_LOG, 8)
+        .reverse()
+        .find((l) => /error|exception|post_update_settings/i.test(l));
+      throw new Error(
+        `Motor RVC falhou ao aplicar "${key}=${effectiveVal}".${errLine ? ` (${errLine})` : ''}`
+      );
+    }
+
+    this._cacheRawDevices(data);
+    return data;
   }
 
   async updateMany(settingsObj) {
-    const entries = Object.entries(settingsObj || {}).filter(([, v]) => v !== undefined && v !== null);
-    if (entries.length === 0) {
+    return this._enqueue(() => this._updateManyInternal(settingsObj));
+  }
+
+  async _updateManyInternal(settingsObj) {
+    const rawEntries = Object.entries(settingsObj || {}).filter(([, v]) => v !== undefined && v !== null);
+    if (rawEntries.length === 0) {
       return this.normalizeInfo(await this.fetchInfo(2500));
     }
 
-    // If changing server audio devices while already running, restart serverAudioStated cleanly
-    // so PortAudio/DirectSound actually opens the newly selected monitor/output stream!
-    const changesDevice = entries.some(([k]) =>
-      ['serverInputDeviceId', 'serverOutputDeviceId', 'serverMonitorDeviceId'].includes(k)
+    // Ensure device map is populated so we can match exact WASAPI/DirectSound sample rates
+    let current = null;
+    if (this._rawDeviceMap.size === 0) {
+      current = await this.fetchInfo(2000);
+    }
+
+    const patch = Object.fromEntries(rawEntries);
+
+    // If a previous start auto-switched VB-Cable from a locked pin (e.g. 21 -> 20), keep using it!
+    if (
+      this._cableOutputOverride &&
+      patch.serverOutputDeviceId !== undefined &&
+      Number(patch.serverOutputDeviceId) === this._cableOutputOverride.from
+    ) {
+      patch.serverOutputDeviceId = this._cableOutputOverride.to;
+    }
+
+    // Sync per-device sample rates whenever audio devices or serverAudioStated=1 are applied
+    // (Prevents PortAudio -9997 Invalid sample rate on 48 kHz WASAPI devices!)
+    const wantsStart = Number(patch.serverAudioStated) === 1;
+    const changesDevice = ['serverInputDeviceId', 'serverOutputDeviceId', 'serverMonitorDeviceId'].some(
+      (k) => patch[k] !== undefined
     );
-    const explicitStateEntry = entries.find(([k]) => k === 'serverAudioStated');
+
+    if (wantsStart || changesDevice) {
+      if (!current) current = await this.fetchInfo(1800);
+      const inId = patch.serverInputDeviceId ?? current?.serverInputDeviceId ?? -1;
+      const outId = patch.serverOutputDeviceId ?? current?.serverOutputDeviceId ?? -1;
+      const monId = patch.serverMonitorDeviceId ?? current?.serverMonitorDeviceId ?? -1;
+
+      const inSr = this._getDeviceSampleRate(inId);
+      const outSr = this._getDeviceSampleRate(outId);
+      const monSr = this._getDeviceSampleRate(monId);
+
+      if (inSr) patch.serverInputAudioSampleRate = inSr;
+      if (outSr) patch.serverOutputAudioSampleRate = outSr;
+      if (monSr) patch.serverMonitorAudioSampleRate = monSr;
+      if (outSr || inSr) patch.serverAudioSampleRate = outSr || inSr;
+      if (patch.exclusiveMode === undefined) patch.exclusiveMode = false;
+    }
 
     let needRestartAfter = false;
-    if (changesDevice && !explicitStateEntry) {
-      const current = await this.fetchInfo(1800);
-      if (current && Number(current.serverAudioStated) === 1) {
-        await this.updateSetting('serverAudioStated', 0);
-        needRestartAfter = true;
-      }
+    const isCurrentlyRunning = Boolean(current && Number(current.serverAudioStated) === 1);
+    const actualDeviceChange =
+      (patch.serverInputDeviceId !== undefined && Number(patch.serverInputDeviceId) !== Number(current?.serverInputDeviceId)) ||
+      (patch.serverOutputDeviceId !== undefined && Number(patch.serverOutputDeviceId) !== Number(current?.serverOutputDeviceId)) ||
+      (patch.serverMonitorDeviceId !== undefined && Number(patch.serverMonitorDeviceId) !== Number(current?.serverMonitorDeviceId));
+
+    if (actualDeviceChange && patch.serverAudioStated === undefined && isCurrentlyRunning) {
+      await this.updateSetting('serverAudioStated', 0);
+      await new Promise((r) => setTimeout(r, 1200));
+      needRestartAfter = true;
     }
 
-    // Apply all non-start settings first, then apply serverAudioStated last
+    // Deterministic order: GPU -> model slot -> f0 -> pitch/tuning -> audio routing/sample rates -> start last
+    const priority = {
+      gpu: 1,
+      modelSlotIndex: 2,
+      dstId: 3,
+      f0Detector: 4,
+      tran: 5,
+      extraConvertSize: 5,
+      serverReadChunkSize: 6,
+      silentThreshold: 7,
+      passThrough: 8,
+      enableServerAudio: 9,
+      exclusiveMode: 10,
+      serverInputDeviceId: 11,
+      serverOutputDeviceId: 12,
+      serverMonitorDeviceId: 13,
+      serverInputAudioSampleRate: 14,
+      serverOutputAudioSampleRate: 15,
+      serverMonitorAudioSampleRate: 16,
+      serverAudioSampleRate: 17,
+      serverInputAudioGain: 18,
+      serverOutputAudioGain: 19,
+      serverMonitorAudioGain: 20,
+      serverAudioStated: 99
+    };
+
+    const orderedKeys = Object.keys(patch).sort((a, b) => (priority[a] ?? 50) - (priority[b] ?? 50));
+
+    // If restarting while already running with new devices, stop FIRST before mutating device IDs
+    const wantsRestart = Number(patch.serverAudioStated) === 1 && isCurrentlyRunning && actualDeviceChange;
+    if (wantsRestart) {
+      await this.updateSetting('serverAudioStated', 0).catch(() => {});
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+
     let lastRaw = null;
-    for (const [key, val] of entries) {
+    for (const key of orderedKeys) {
       if (key === 'serverAudioStated') continue;
-      lastRaw = await this.updateSetting(key, val);
+      // Avoid resetting an already-selected alternate cable output on idempotent repeat calls
+      if (key === 'serverOutputDeviceId' && isCurrentlyRunning && !wantsRestart && Number(patch.serverAudioStated) === 1) {
+        const altOfRequested = this._findAlternateCableOutputId(patch[key]);
+        if (altOfRequested >= 0 && Number(current?.serverOutputDeviceId) === altOfRequested) {
+          continue;
+        }
+      }
+      lastRaw = await this.updateSetting(key, patch[key]);
     }
 
-    if (explicitStateEntry) {
-      // If turning ON, ensure clean restart if devices also changed
-      if (Number(explicitStateEntry[1]) === 1 && changesDevice) {
-        await this.updateSetting('serverAudioStated', 0).catch(() => {});
+    const readStdoutLive = () => {
+      try {
+        return fs.existsSync(RVC_STDOUT_LOG) ? fs.readFileSync(RVC_STDOUT_LOG, 'utf-8') : '';
+      } catch {
+        return '';
       }
-      lastRaw = await this.updateSetting('serverAudioStated', explicitStateEntry[1]);
+    };
+    const logLenBeforeStart = readStdoutLive().length;
+    let triggeredFreshStart = false;
+
+    if (patch.serverAudioStated !== undefined) {
+      const targetState = Number(patch.serverAudioStated);
+      if (targetState === 1 && isCurrentlyRunning && !wantsRestart) {
+        // Already running with the exact same devices — do not bounce PortAudio!
+      } else {
+        lastRaw = await this.updateSetting('serverAudioStated', targetState);
+        triggeredFreshStart = targetState === 1;
+      }
     } else if (needRestartAfter) {
       lastRaw = await this.updateSetting('serverAudioStated', 1);
+      triggeredFreshStart = true;
+    }
+
+    // Auto-recover from VB-Cable pin lock (CABLE Input vs CABLE In 16ch -> PaErrorCode -9996):
+    // Poll live stdout (readFileSync bypasses Windows NTFS statSync size caching!) up to 3.5s.
+    if (triggeredFreshStart) {
+      let outcome = 'unknown';
+      for (let i = 0; i < 14; i++) {
+        await new Promise((r) => setTimeout(r, 250));
+        const delta = readStdoutLive().slice(logLenBeforeStart);
+        if (/\[Output\]:\s*\d+\s*->\s*True/i.test(delta)) {
+          outcome = 'ok';
+          break;
+        }
+        if (/Error opening OutputStream: Invalid device \[PaErrorCode -9996\]|\[Output\]:\s*\d+\s*->\s*False/i.test(delta)) {
+          outcome = 'output_failed';
+          break;
+        }
+      }
+
+      if (outcome === 'output_failed') {
+        const activeOutId = lastRaw?.serverOutputDeviceId ?? patch.serverOutputDeviceId ?? -1;
+        const altOutId = this._findAlternateCableOutputId(activeOutId);
+        if (altOutId >= 0) {
+          this._cableOutputOverride = { from: Number(activeOutId), to: Number(altOutId) };
+          this._pushLog(`VB-Cable bloqueado no pino ${activeOutId} — alternando automaticamente para o pino compatível (${altOutId})...`);
+          await this.updateSetting('serverAudioStated', 0).catch(() => {});
+          // Wait for W-Okada's checkSamplingRate retry loop to exit cleanly before reopening PortAudio
+          await new Promise((r) => setTimeout(r, 1500));
+          await this.updateSetting('serverOutputDeviceId', altOutId);
+          const altSr = this._getDeviceSampleRate(altOutId);
+          if (altSr) {
+            await this.updateSetting('serverOutputAudioSampleRate', altSr);
+            await this.updateSetting('serverAudioSampleRate', altSr);
+          }
+          lastRaw = await this.updateSetting('serverAudioStated', 1);
+        }
+      }
     }
 
     const raw = lastRaw || (await this.fetchInfo(2500));
