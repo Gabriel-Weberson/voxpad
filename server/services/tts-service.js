@@ -109,5 +109,9 @@ export async function synthesizeSpeech({ text, voice, rate = 0, pitch = 0 }) {
     }
   }
 
-  throw new Error(lastError?.message || 'Falha ao gerar voz de IA. Tente novamente.');
+  const rawMsg = String(lastError?.message || '');
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|timeout|socket|network|getaddrinfo|WebSocket/i.test(rawMsg)) {
+    throw new Error('Sem conexão com o serviço de voz (Microsoft Edge TTS). Verifique sua internet e tente novamente.');
+  }
+  throw new Error(rawMsg || 'Falha ao gerar voz de IA. Tente novamente.');
 }

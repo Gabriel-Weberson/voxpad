@@ -90,6 +90,7 @@ class ElectronHotkeyBridge {
     }
 
     this.active = this.count > 0;
+    refreshTrayMenu(stopCombo);
   }
 
   getStatus() {
@@ -104,10 +105,13 @@ class ElectronHotkeyBridge {
 
 const hotkeyBridge = new ElectronHotkeyBridge();
 
-function createTray() {
-  const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 });
-  tray = new Tray(icon);
-  tray.setToolTip('VoxPad — Soundpad 8D & Voz IA (rodando em segundo plano)');
+function refreshTrayMenu(stopCombo) {
+  if (!tray) return;
+  const effectiveStop =
+    stopCombo !== undefined
+      ? stopCombo
+      : loadLibrary().settings.stopAllHotkey ?? 'Ctrl+Alt+Numpad0';
+  const stopLabel = effectiveStop ? `Parar Todos os Sons (${effectiveStop})` : 'Parar Todos os Sons';
 
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -120,7 +124,7 @@ function createTray() {
       }
     },
     {
-      label: 'Parar Todos os Sons (Ctrl+Alt+Num0)',
+      label: stopLabel,
       click: () => {
         serverHandle?.broadcastEvent('hotkey', { type: 'stop-all', hotkey: 'Tray' });
       }
@@ -136,6 +140,13 @@ function createTray() {
   ]);
 
   tray.setContextMenu(contextMenu);
+}
+
+function createTray() {
+  const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 });
+  tray = new Tray(icon);
+  tray.setToolTip('VoxPad — Soundpad 8D & Voz IA (rodando em segundo plano)');
+  refreshTrayMenu();
   tray.on('double-click', () => {
     if (mainWindow) {
       mainWindow.show();

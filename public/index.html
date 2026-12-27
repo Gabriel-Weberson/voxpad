@@ -116,6 +116,7 @@
               <span>Pasta configurada:</span>
               <code id="rvcDirDisplay">Nenhuma pasta selecionada</code>
             </div>
+            <div id="rvcDiagBanner" class="diag-banner hidden"></div>
             <pre id="rvcLogBox" class="rvc-log-box hidden"></pre>
           </div>
 
@@ -609,6 +610,16 @@
             <button id="btnSysExportBackup" class="btn btn-ghost btn-sm">⬇ Exportar Backup</button>
             <button id="btnSysImportBackup" class="btn btn-ghost btn-sm">⬆ Importar Backup</button>
             <input type="file" id="sysImportBackupInput" accept=".json,application/json" hidden />
+          </div>
+        </div>
+
+        <div class="drawer-card">
+          <div class="drawer-card-row">
+            <strong>🩺 Diagnóstico do PC</strong>
+            <button id="btnSysRefreshDiag" class="btn btn-ghost btn-sm">↻ Revalidar</button>
+          </div>
+          <div id="sysDiagList" class="diag-list">
+            <p class="card-sub">Verificando GPU, Visual C++ e motor de voz...</p>
           </div>
         </div>
 

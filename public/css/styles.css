@@ -1152,6 +1152,31 @@ code {
 }
 .tts-actions-stack { display: flex; flex-direction: column; gap: 8px; }
 .tts-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.diag-banner {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(56, 189, 248, 0.06);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text, #f8fafc);
+}
+.diag-banner a, .diag-list a { color: var(--cyan, #38bdf8); text-decoration: underline; }
+.diag-list { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; }
+.diag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.diag-row span { color: var(--text-dim, #94a3b8); }
+.diag-row strong { font-size: 0.78rem; text-align: right; }
+.diag-ok { color: var(--green, #22c55e); }
+.diag-warn { color: var(--amber, #f59e0b); }
 
 .drop-overlay {
   position: absolute;

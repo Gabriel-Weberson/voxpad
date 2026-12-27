@@ -187,6 +187,9 @@ const el = {
   btnSysExportBackup: document.getElementById('btnSysExportBackup'),
   btnSysImportBackup: document.getElementById('btnSysImportBackup'),
   sysImportBackupInput: document.getElementById('sysImportBackupInput'),
+  btnSysRefreshDiag: document.getElementById('btnSysRefreshDiag'),
+  sysDiagList: document.getElementById('sysDiagList'),
+  rvcDiagBanner: document.getElementById('rvcDiagBanner'),
   btnRestorePresets: document.getElementById('btnRestorePresets'),
 
   // Bottom Control Dock
@@ -2343,6 +2346,91 @@ el.btnRestorePresets.addEventListener('click', async () => {
 });
 
 // Desktop System Settings & Backup Events
+function renderDiagnostics(diag) {
+  if (!diag) return;
+  const rec = diag.recommendation || {};
+  const vcOk = diag.vcRedist?.installed !== false;
+  const rvcOk = Boolean(diag.rvc?.configured);
+
+  if (el.sysDiagList) {
+    el.sysDiagList.innerHTML = '';
+    const rows = [
+      {
+        label: 'GPU / Motor IA',
+        value: `${rec.gpuName || 'CPU'} • ${rec.label || 'CPU'}`,
+        ok: true
+      },
+      {
+        label: 'Memória RAM',
+        value: `${diag.ramGb || '?'} GB`,
+        ok: (diag.ramGb || 0) >= 8
+      },
+      {
+        label: 'Visual C++ (x64)',
+        value: vcOk ? 'Instalado' : 'Faltando',
+        ok: vcOk,
+        link: vcOk ? null : { href: diag.vcRedist.url, text: 'Baixar da Microsoft' }
+      },
+      {
+        label: 'Motor RVC',
+        value: rvcOk ? `Pronto (F0: ${diag.rvc.pretrain?.recommendedF0 || 'rmvpe_onnx'})` : 'Não configurado',
+        ok: rvcOk
+      }
+    ];
+    for (const row of rows) {
+      const div = document.createElement('div');
+      div.className = 'diag-row';
+      const lbl = document.createElement('span');
+      lbl.textContent = row.label;
+      const val = document.createElement('strong');
+      val.className = row.ok ? 'diag-ok' : 'diag-warn';
+      val.textContent = row.value;
+      if (row.link) {
+        val.append(' — ');
+        const a = document.createElement('a');
+        a.href = row.link.href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = row.link.text;
+        val.appendChild(a);
+      }
+      div.append(lbl, val);
+      el.sysDiagList.appendChild(div);
+    }
+  }
+
+  if (el.rvcDiagBanner) {
+    el.rvcDiagBanner.innerHTML = '';
+    const line1 = document.createElement('div');
+    line1.innerHTML = `<strong>Seu PC:</strong> ${escapeHtml(rec.gpuName || 'CPU')} (${escapeHtml(diag.ramGb || '?')} GB RAM) — <strong>${escapeHtml(rec.label || 'CPU')}</strong>. ${escapeHtml(rec.packageHint || '')}`;
+    el.rvcDiagBanner.appendChild(line1);
+    if (!vcOk && diag.vcRedist?.url) {
+      const line2 = document.createElement('div');
+      line2.style.marginTop = '4px';
+      line2.innerHTML = `⚠️ <strong>Visual C++ Redistributable (x64)</strong> não detectado — <a href="${diag.vcRedist.url}" target="_blank" rel="noopener noreferrer">baixar instalador oficial da Microsoft</a> antes de rodar o RVC.`;
+      el.rvcDiagBanner.appendChild(line2);
+    }
+    el.rvcDiagBanner.classList.remove('hidden');
+  }
+}
+
+async function loadSystemDiagnostics({ forceRefresh = false } = {}) {
+  try {
+    const res = await fetch(`/api/system/diagnostics${forceRefresh ? '?refresh=1' : ''}`);
+    if (!res.ok) return;
+    const diag = await res.json();
+    renderDiagnostics(diag);
+  } catch {
+    // Non-blocking diagnostics
+  }
+}
+
+el.btnSysRefreshDiag?.addEventListener('click', async () => {
+  el.btnSysRefreshDiag.disabled = true;
+  await loadSystemDiagnostics({ forceRefresh: true });
+  el.btnSysRefreshDiag.disabled = false;
+  showToast('Diagnóstico do ambiente atualizado.');
+});
 el.btnSysOpenAtLogin?.addEventListener('click', async () => {
   const next = el.btnSysOpenAtLogin.getAttribute('aria-pressed') !== 'true';
   try {
@@ -2516,7 +2604,7 @@ async function boot() {
   syncMonitorUI();
   setSpatialMode('normal');
 
-  await Promise.all([loadLibrary(), loadVoices(), loadSystemInfo()]);
+  await Promise.all([loadLibrary(), loadVoices(), loadSystemInfo(), loadSystemDiagnostics()]);
   await refreshDevices().catch(() => {});
   await ensureAudioReady({ silent: true }).catch(() => syncAudioEngineUI());
 

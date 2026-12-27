@@ -54,6 +54,23 @@ export function autoDetectRvcDir() {
     path.join(home, 'Documents')
   ];
 
+  // Also scan root folders matching MMVCServerSIO* / VoiceChanger* on common Windows drives
+  if (process.platform === 'win32') {
+    for (const drive of ['C:\\', 'D:\\', 'E:\\']) {
+      try {
+        if (!fs.existsSync(drive)) continue;
+        const entries = fs.readdirSync(drive, { withFileTypes: true });
+        for (const ent of entries) {
+          if (ent.isDirectory() && /(mmvc|voice.?changer|w-?okada)/i.test(ent.name)) {
+            candidates.push(path.join(drive, ent.name));
+          }
+        }
+      } catch {
+        // Ignore restricted/unmounted drives
+      }
+    }
+  }
+
   for (const base of candidates) {
     const found = resolveRvcExecutable(base);
     if (found) return found.dir;
@@ -65,7 +82,7 @@ export function autoDetectRvcDir() {
  * Checks whether a PyTorch .pt file is a complete, non-truncated ZIP archive (contains ZIP EOCD).
  * Prevents W-Okada from crashing/hanging on truncated pretrain downloads such as pretrain/rmvpe.pt.
  */
-function isValidPyTorchZip(filePath) {
+export function isValidPyTorchZip(filePath) {
   try {
     if (!fs.existsSync(filePath)) return false;
     const stat = fs.statSync(filePath);
@@ -92,7 +109,7 @@ function isValidPyTorchZip(filePath) {
  * Maps f0Detector safely when pretrain/rmvpe.pt is missing or corrupted on disk.
  * Falls back to rmvpe_onnx (GPU ONNX) if pretrain/rmvpe.onnx is present, else fcpe.
  */
-function resolveSafeF0Detector(rvcDir, desiredF0) {
+export function resolveSafeF0Detector(rvcDir, desiredF0) {
   const f0 = String(desiredF0 || '').trim();
   if (f0 !== 'rmvpe') return f0 || 'rmvpe_onnx';
 

@@ -8,6 +8,7 @@ import { GlobalHotkeyManager } from './services/hotkeys.js';
 import { createSoundsRouter } from './routes/sounds.js';
 import { createTtsRouter } from './routes/tts.js';
 import { createRvcRouter } from './routes/rvc.js';
+import { getSystemDiagnostics } from './services/diagnostics.js';
 import { RvcBridge } from './services/rvc-bridge.js';
 import { launchOfficialVbCableInstaller } from './services/vbcable-installer.js';
 
@@ -131,6 +132,16 @@ export async function startVoxPadServer({
       dataDir: activeDataDir,
       settings: lib.settings
     });
+  });
+
+  app.get('/api/system/diagnostics', async (req, res) => {
+    try {
+      const forceRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+      const diag = await getSystemDiagnostics({ forceRefresh });
+      res.json(diag);
+    } catch (err) {
+      res.status(500).json({ error: err.message || 'Falha ao executar diagnóstico do sistema.' });
+    }
   });
 
   app.post('/api/system/autostart', (req, res) => {
