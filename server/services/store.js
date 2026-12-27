@@ -34,6 +34,7 @@ function createInitialLibrary() {
   return {
     version: 2,
     settings: { ...DEFAULT_SETTINGS },
+    categories: [],
     pads: STARTER_PRESETS.map(({ generator, ...meta }) => ({
       ...meta,
       url: `/media/presets/${meta.filename}`,
@@ -61,6 +62,9 @@ export function loadLibrary() {
     return {
       version: parsed.version || 2,
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+      categories: Array.isArray(parsed.categories)
+        ? parsed.categories.map((c) => String(c || '').trim()).filter(Boolean)
+        : [],
       pads: Array.isArray(parsed.pads) ? parsed.pads : []
     };
   } catch {
@@ -155,4 +159,33 @@ export function resetPresets() {
   }
   saveLibrary(lib);
   return lib.pads;
+}
+
+export function addCategory(rawName) {
+  const name = String(rawName || '').trim().slice(0, 24);
+  if (!name) {
+    throw new Error('Digite um nome para a categoria.');
+  }
+  if (name.toLowerCase() === 'todos') {
+    throw new Error('O nome "Todos" é reservado.');
+  }
+  const lib = loadLibrary();
+  const existsInCustom = lib.categories.some((c) => c.toLowerCase() === name.toLowerCase());
+  const existsInPads = lib.pads.some((p) => (p.category || '').toLowerCase() === name.toLowerCase());
+  if (!existsInCustom && !existsInPads) {
+    lib.categories.push(name);
+    saveLibrary(lib);
+  }
+  return { name, categories: lib.categories };
+}
+
+export function deleteCategory(rawName) {
+  const target = String(rawName || '').trim().toLowerCase();
+  const lib = loadLibrary();
+  const before = lib.categories.length;
+  lib.categories = lib.categories.filter((c) => c.toLowerCase() !== target);
+  if (lib.categories.length !== before) {
+    saveLibrary(lib);
+  }
+  return { deleted: lib.categories.length !== before, categories: lib.categories };
 }

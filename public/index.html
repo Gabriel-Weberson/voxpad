@@ -55,6 +55,10 @@
           <div class="tabs-row" id="categoryTabs"></div>
 
           <div class="deck-actions">
+            <button id="btnDeckMonitorToggle" class="toggle-pill pill-off" title="Padrão OFF (você não ouve os efeitos no fone, mas eles continuam indo pro Discord/Valorant). Ligue se quiser ouvir.">
+              <span class="pill-dot"></span>
+              <span id="deckMonitorLabel">🔇 Ouvir Efeitos: OFF</span>
+            </button>
             <button id="btnOverlapToggle" class="toggle-pill pill-off" title="OFF = 1 som por vez (clicar novamente para o som). ON = sobrepor vários sons.">
               <span class="pill-dot"></span>
               <span id="overlapLabel">Sobrepor: OFF</span>
@@ -148,7 +152,7 @@
             <span id="rvcGpuLabel" class="state-badge state-cyan">GPU</span>
           </div>
 
-          <div class="tuning-block">
+          <div class="tuning-block" id="rvcPitchBlock">
             <div class="tuning-label-row">
               <strong>Tom da Voz (Pitch)</strong>
               <span id="rvcTuneVal" class="state-badge state-neutral">+10</span>
@@ -162,6 +166,27 @@
             </div>
           </div>
 
+          <div class="tuning-block hidden" id="rvcBeatriceBlock">
+            <div class="tuning-label-row">
+              <strong>Voz & Tom (Beatrice-JVS)</strong>
+              <span id="rvcBeatriceVal" class="state-badge state-cyan">jvs002 +1</span>
+            </div>
+            <p class="panel-sub" style="margin: 0 0 8px;">
+              O modelo <strong>Beatrice</strong> não usa slider de Pitch livre — escolha o locutor e o tom (<code>-2</code> a <code>+2</code>) abaixo:
+            </p>
+            <div class="field-group">
+              <label for="selectBeatriceSpeaker">Locutor (JVS)</label>
+              <select id="selectBeatriceSpeaker"></select>
+            </div>
+            <div class="quick-chips" id="beatricePitchChips">
+              <button type="button" class="chip beatrice-pitch-chip" data-offset="2">-2 Grave</button>
+              <button type="button" class="chip beatrice-pitch-chip" data-offset="1">-1</button>
+              <button type="button" class="chip beatrice-pitch-chip" data-offset="0">0 Normal</button>
+              <button type="button" class="chip beatrice-pitch-chip" data-offset="3">+1</button>
+              <button type="button" class="chip beatrice-pitch-chip" data-offset="4">+2 Agudo</button>
+            </div>
+          </div>
+
           <div class="tuning-block">
             <strong>Velocidade vs. Qualidade</strong>
             <div class="preset-3-grid" id="rvcQualityPresets">
@@ -169,11 +194,11 @@
                 <strong>⚡ Mais Rápida</strong>
                 <span>Menor atraso</span>
               </button>
-              <button type="button" class="preset-card active" data-f0="rmvpe" data-chunk="256">
+              <button type="button" class="preset-card active" data-f0="rmvpe_onnx" data-chunk="256">
                 <strong>✨ Equilibrada</strong>
                 <span>Recomendada</span>
               </button>
-              <button type="button" class="preset-card" data-f0="rmvpe" data-chunk="384">
+              <button type="button" class="preset-card" data-f0="rmvpe_onnx" data-chunk="384">
                 <strong>🎯 Máxima</strong>
                 <span>Mais limpa</span>
               </button>
@@ -227,9 +252,9 @@
           <span id="dockMicLabel">🎙️ MIC NORMAL: OFF</span>
         </button>
 
-        <button id="btnDockMonitor" class="dock-toggle on" title="Ativar/silenciar o retorno do soundpad no seu fone">
+        <button id="btnDockMonitor" class="dock-toggle off" title="Ativar/silenciar o retorno dos efeitos do Soundpad no seu fone (padrão: OFF)">
           <span class="dock-indicator"></span>
-          <span id="dockMonitorLabel">🎧 FONE: ON</span>
+          <span id="dockMonitorLabel">🔇 OUVIR EFEITOS: OFF</span>
         </button>
 
         <button id="btnDockVirtualStatus" class="dock-status warn" title="Clique para abrir as configurações de Áudio & Cabo Virtual">
@@ -337,10 +362,10 @@
 
         <div class="drawer-card" id="cardMonitorRoute">
           <div class="drawer-card-row">
-            <strong>Seu Fone (Monitor Local)</strong>
-            <button id="btnMonitorSwitchCard" class="switch-btn on" aria-pressed="true">
+            <strong>Ouvir Efeitos no Fone (Monitor)</strong>
+            <button id="btnMonitorSwitchCard" class="switch-btn off" aria-pressed="false">
               <span class="switch-thumb"></span>
-              <span class="switch-text">ON</span>
+              <span class="switch-text">OFF</span>
             </button>
           </div>
           <select id="selectMonitorOut"></select>
@@ -623,7 +648,7 @@
         <div class="two-col">
           <div class="field-group">
             <label for="editPadCategory">Categoria</label>
-            <input type="text" id="editPadCategory" maxlength="24" required />
+            <input type="text" id="editPadCategory" list="categorySuggestions" maxlength="24" required />
           </div>
           <div class="field-group">
             <label for="editPadColor">Cor</label>
@@ -655,6 +680,26 @@
         <div class="modal-footer">
           <button type="button" id="btnDeletePad" class="btn btn-danger-outline">Excluir</button>
           <button type="submit" class="btn btn-primary">Salvar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create Category Modal -->
+  <div id="categoryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="categoryModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="categoryModalTitle">Nova Categoria</h3>
+        <button id="btnCloseCategoryModal" class="btn-icon" aria-label="Fechar">✕</button>
+      </div>
+      <form id="categoryForm" class="modal-body">
+        <div class="field-group">
+          <label for="newCategoryName">Nome da Categoria</label>
+          <input type="text" id="newCategoryName" maxlength="24" placeholder="Ex.: Valorant Ults, Memes, Risadas..." required />
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="btnCancelCategory" class="btn btn-ghost">Cancelar</button>
+          <button type="submit" id="btnSubmitCategory" class="btn btn-primary">+ Criar Categoria</button>
         </div>
       </form>
     </div>

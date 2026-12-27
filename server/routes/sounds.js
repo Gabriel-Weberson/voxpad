@@ -4,7 +4,9 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 import {
+  addCategory,
   addPad,
+  deleteCategory,
   deletePad,
   getDataPaths,
   loadLibrary,
@@ -54,7 +56,21 @@ export function createSoundsRouter({ onPadsChanged }) {
 
   router.get('/', (_req, res) => {
     const library = loadLibrary();
-    res.json({ pads: library.pads, settings: library.settings });
+    res.json({ pads: library.pads, categories: library.categories, settings: library.settings });
+  });
+
+  router.post('/categories', (req, res) => {
+    try {
+      const result = addCategory(req.body?.name);
+      res.status(201).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Não foi possível criar a categoria.' });
+    }
+  });
+
+  router.delete('/categories/:name', (req, res) => {
+    const result = deleteCategory(req.params.name);
+    res.json(result);
   });
 
   router.post('/upload', upload.single('audio'), (req, res) => {

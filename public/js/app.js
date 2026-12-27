@@ -28,6 +28,7 @@ const engine = new VoxAudioEngine();
 
 const state = {
   pads: [],
+  categories: [],
   activeCategory: 'Todos',
   activeView: 'deck',
   allowOverlap: false,
@@ -35,7 +36,7 @@ const state = {
   hotkeyCount: 0,
   micEnabled: false,
   micSelfMonitor: false,
-  monitorEnabled: true,
+  monitorEnabled: false,
   canPickFolder: false,
   rvc: {
     connected: false,
@@ -49,6 +50,7 @@ const state = {
 
 let ttsAbortController = null;
 let rvcPollTimer = null;
+let rvcActionBusy = false;
 
 const el = {
   // Topbar & Nav
@@ -69,9 +71,12 @@ const el = {
 
   // Soundpad Deck
   categoryTabs: document.getElementById('categoryTabs'),
+  categorySuggestions: document.getElementById('categorySuggestions'),
   padGrid: document.getElementById('padGrid'),
   dropZone: document.getElementById('dropZone'),
   dropOverlay: document.getElementById('dropOverlay'),
+  btnDeckMonitorToggle: document.getElementById('btnDeckMonitorToggle'),
+  deckMonitorLabel: document.getElementById('deckMonitorLabel'),
   btnOverlapToggle: document.getElementById('btnOverlapToggle'),
   overlapLabel: document.getElementById('overlapLabel'),
   btnOpenUploadModal: document.getElementById('btnOpenUploadModal'),
@@ -93,6 +98,11 @@ const el = {
   rvcModelsGrid: document.getElementById('rvcModelsGrid'),
   btnOpenRvcUpload: document.getElementById('btnOpenRvcUpload'),
   rvcGpuLabel: document.getElementById('rvcGpuLabel'),
+  rvcPitchBlock: document.getElementById('rvcPitchBlock'),
+  rvcBeatriceBlock: document.getElementById('rvcBeatriceBlock'),
+  rvcBeatriceVal: document.getElementById('rvcBeatriceVal'),
+  selectBeatriceSpeaker: document.getElementById('selectBeatriceSpeaker'),
+  beatricePitchChips: document.getElementById('beatricePitchChips'),
   rangeRvcTune: document.getElementById('rangeRvcTune'),
   rvcTuneVal: document.getElementById('rvcTuneVal'),
   rvcQualityPresets: document.getElementById('rvcQualityPresets'),
@@ -216,6 +226,13 @@ const el = {
   valEditVolume: document.getElementById('valEditVolume'),
   btnDeletePad: document.getElementById('btnDeletePad'),
 
+  // Create Category Modal
+  categoryModal: document.getElementById('categoryModal'),
+  btnCloseCategoryModal: document.getElementById('btnCloseCategoryModal'),
+  btnCancelCategory: document.getElementById('btnCancelCategory'),
+  categoryForm: document.getElementById('categoryForm'),
+  newCategoryName: document.getElementById('newCategoryName'),
+
   toast: document.getElementById('toast')
 };
 
@@ -317,12 +334,17 @@ function syncMicUI() {
 }
 
 function syncMonitorUI() {
+  if (el.btnDeckMonitorToggle && el.deckMonitorLabel) {
+    el.btnDeckMonitorToggle.className = state.monitorEnabled ? 'toggle-pill pill-on' : 'toggle-pill pill-off';
+    el.deckMonitorLabel.textContent = state.monitorEnabled ? '🔊 Ouvir Efeitos: ON' : '🔇 Ouvir Efeitos: OFF';
+  }
+
   el.btnDockMonitor.className = `dock-toggle ${state.monitorEnabled ? 'on' : 'off'}`;
-  el.dockMonitorLabel.textContent = state.monitorEnabled ? '🎧 FONE: ON' : '🔇 FONE: MUDO';
+  el.dockMonitorLabel.textContent = state.monitorEnabled ? '🔊 OUVIR EFEITOS: ON' : '🔇 OUVIR EFEITOS: OFF';
 
   el.btnMonitorSwitchCard.className = `switch-btn ${state.monitorEnabled ? 'on' : 'off'}`;
   el.btnMonitorSwitchCard.setAttribute('aria-pressed', String(state.monitorEnabled));
-  el.btnMonitorSwitchCard.querySelector('.switch-text').textContent = state.monitorEnabled ? 'ON' : 'MUDO';
+  el.btnMonitorSwitchCard.querySelector('.switch-text').textContent = state.monitorEnabled ? 'ON' : 'OFF';
   el.cardMonitorRoute.classList.toggle('card-active', state.monitorEnabled);
 }
 
@@ -442,13 +464,41 @@ function renderRvcUI() {
   const activeGpu = info.gpus.find((g) => g.id === info.gpu) || info.gpus[0];
   el.rvcGpuLabel.textContent = activeGpu ? activeGpu.name.replace(/NVIDIA GeForce /i, '').slice(0, 24) : 'GPU';
 
-  // Pitch slider
-  el.rangeRvcTune.value = String(info.tran ?? 10);
-  el.rvcTuneVal.textContent = `${info.tran > 0 ? '+' : ''}${info.tran}`;
+  // Pitch slider (RVC) vs Speaker/Pitch selector (Beatrice-JVS)
+  const isBeatrice = info.activeVoiceChangerType === 'Beatrice' || info.supportsPitchSlider === false;
+  el.rvcPitchBlock?.classList.toggle('hidden', isBeatrice);
+  el.rvcBeatriceBlock?.classList.toggle('hidden', !isBeatrice);
+
+  if (isBeatrice && el.selectBeatriceSpeaker) {
+    const dstId = Number(info.dstId ?? 0);
+    const baseIdx = Math.floor(dstId / 5);
+    const offset = dstId % 5;
+    const speakers = info.activeSpeakers || {};
+    const curLabel = (speakers[String(dstId)] || `jvs${String(baseIdx + 1).padStart(3, '0')}`).replace(/^\[[^\]]+\]\s*/, '');
+    if (el.rvcBeatriceVal) el.rvcBeatriceVal.textContent = curLabel;
+
+    if (el.selectBeatriceSpeaker.options.length === 0) {
+      for (let i = 0; i < 100; i++) {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        const rawLabel = (speakers[String(i * 5)] || `jvs${String(i + 1).padStart(3, '0')}`).replace(/^\[[^\]]+\]\s*/, '');
+        opt.textContent = rawLabel;
+        el.selectBeatriceSpeaker.appendChild(opt);
+      }
+    }
+    el.selectBeatriceSpeaker.value = String(Math.min(99, Math.max(0, baseIdx)));
+    for (const chip of el.beatricePitchChips.querySelectorAll('.beatrice-pitch-chip')) {
+      chip.classList.toggle('active', Number(chip.dataset.offset) === offset);
+    }
+  } else {
+    el.rangeRvcTune.value = String(info.tran ?? 10);
+    el.rvcTuneVal.textContent = `${info.tran > 0 ? '+' : ''}${info.tran}`;
+  }
 
   // Quality presets highlight
   for (const card of el.rvcQualityPresets.querySelectorAll('.preset-card')) {
-    const matchF0 = card.dataset.f0 === info.f0Detector;
+    const cardF0 = card.dataset.f0;
+    const matchF0 = cardF0 === info.f0Detector || (cardF0 === 'rmvpe_onnx' && info.f0Detector === 'rmvpe');
     const matchChunk = Number(card.dataset.chunk) === info.serverReadChunkSize;
     card.classList.toggle('active', matchF0 && matchChunk);
   }
@@ -467,7 +517,7 @@ function renderRvcUI() {
     for (const slot of info.slots) {
       const card = document.createElement('button');
       card.type = 'button';
-      const isSelected = slot.slotIndex === info.modelSlotIndex;
+      const isSelected = String(slot.slotIndex) === String(info.modelSlotIndex);
       card.className = `model-card ${isSelected ? 'active' : ''}`;
       card.innerHTML = `
         <div class="model-card-top">
@@ -531,9 +581,11 @@ function findBestCableIndex(devices) {
 
 function findBestHeadphoneIndex(devices) {
   const notCable = (d) => !/cabo virtual|cable in|cable input|voicemeeter/i.test(d.name);
-  // Strongly prefer real USB headset / speakers over HDMI monitor audio!
-  const usbHeadset = devices.find((d) => notCable(d) && !isMonitorHdmiLabel(d.name) && /usb|headset|headphone|fone|alto-falantes|realtek/i.test(d.name));
-  if (usbHeadset) return usbHeadset.index;
+  // Strongly prefer headphones/headsets first, then USB/Realtek speakers, never HDMI monitors
+  const explicitPhones = devices.find((d) => notCable(d) && !isMonitorHdmiLabel(d.name) && /fone|headphone|headset/i.test(d.name));
+  if (explicitPhones) return explicitPhones.index;
+  const usbSpeakers = devices.find((d) => notCable(d) && !isMonitorHdmiLabel(d.name) && /usb|alto-falantes|realtek/i.test(d.name));
+  if (usbSpeakers) return usbSpeakers.index;
   const nonHdmi = devices.find((d) => notCable(d) && !isMonitorHdmiLabel(d.name));
   if (nonHdmi) return nonHdmi.index;
   const fallback = devices.find(notCable);
@@ -573,6 +625,8 @@ async function selectRvcModelSlot(slotIndex, name) {
 }
 
 async function toggleRvcVoiceLive() {
+  if (rvcActionBusy) return;
+  rvcActionBusy = true;
   try {
     // If engine isn't running yet, start it first!
     if (!state.rvc.connected) {
@@ -609,15 +663,21 @@ async function toggleRvcVoiceLive() {
         serverMonitorAudioGain: 1,
         serverAudioStated: 1
       };
+      if ((info.modelSlotIndex ?? -1) < 0 && Array.isArray(info.slots) && info.slots.length > 0) {
+        const preferred = info.slots.find((s) => /\.pth$/i.test(s.modelFile || '')) || info.slots[0];
+        patch.modelSlotIndex = preferred.slotIndex;
+      }
       if (inId >= 0) patch.serverInputDeviceId = inId;
       if (outId >= 0) patch.serverOutputDeviceId = outId;
 
       await applyRvcSettings(patch, '👩 Voz Feminina IA ATIVADA (Mic normal silenciado automaticamente)!');
     } else {
-      await applyRvcSettings({ serverAudioStated: 0 }, 'Voz Feminina IA desativada.');
+      await applyRvcSettings({ serverMonitorDeviceId: -1, serverAudioStated: 0 }, 'Voz Feminina IA desativada.');
     }
   } catch (err) {
     showToast(err.message);
+  } finally {
+    rvcActionBusy = false;
   }
 }
 
@@ -787,18 +847,34 @@ async function refreshDevices() {
   noneOpt.textContent = '— Nenhum cabo virtual selecionado —';
   el.selectVirtualOut.appendChild(noneOpt);
 
+  // VB-Cable exposes both "CABLE In 16ch" and "CABLE Input" for the same virtual cable pin;
+  // Windows locks out one if another app opens the other. Always unify on "CABLE Input" (2ch)
+  // so VoxPad Soundpad and RVC AI Voice share the exact same endpoint simultaneously!
+  const hasStandardCableInput = outputs.some((d) => /cable input/i.test(d.label) && !/16ch/i.test(d.label));
+  const virtualOutputs = hasStandardCableInput
+    ? outputs.filter((d) => !/cable in 16ch/i.test(d.label))
+    : outputs;
+
   let autoVirtualId = '';
-  for (const d of outputs) {
+  for (const d of virtualOutputs) {
     const opt = document.createElement('option');
     opt.value = d.deviceId;
     const isVirtual = isVirtualCableLabel(d.label);
     opt.textContent = `${isVirtual ? '★ ' : ''}${d.label}`;
     el.selectVirtualOut.appendChild(opt);
-    if (isVirtual && !autoVirtualId) autoVirtualId = d.deviceId;
+    if (/cable input/i.test(d.label) && !/16ch/i.test(d.label)) {
+      autoVirtualId = d.deviceId;
+    } else if (isVirtual && !autoVirtualId) {
+      autoVirtualId = d.deviceId;
+    }
   }
 
   const savedVirtual = state.prefs.virtualOutId;
-  el.selectVirtualOut.value = outputs.some((d) => d.deviceId === savedVirtual) ? savedVirtual : autoVirtualId || '';
+  const resolvedVirtual = virtualOutputs.some((d) => d.deviceId === savedVirtual) ? savedVirtual : autoVirtualId || '';
+  el.selectVirtualOut.value = resolvedVirtual;
+  if (savedVirtual && savedVirtual !== resolvedVirtual && resolvedVirtual) {
+    savePrefs({ virtualOutId: resolvedVirtual });
+  }
 
   el.selectMonitorOut.innerHTML = '';
   const defOpt = document.createElement('option');
@@ -862,7 +938,7 @@ function toggleMonitor(nextState = !state.monitorEnabled) {
   state.monitorEnabled = nextState;
   engine.setMonitorMuted(!nextState);
   syncMonitorUI();
-  showToast(nextState ? 'Retorno do Soundpad no fone LIGADO.' : 'Retorno do Soundpad no fone SILENCIADO.');
+  showToast(nextState ? '🔊 Ouvir efeitos no fone LIGADO.' : '🔇 Ouvir efeitos no fone DESLIGADO (continua saindo na call).');
 }
 
 // ======================================================
@@ -872,19 +948,85 @@ async function loadLibrary() {
   const res = await fetch('/api/sounds');
   const data = await res.json();
   state.pads = data.pads || [];
+  state.categories = Array.isArray(data.categories) ? data.categories : [];
   renderCategories();
   renderPads();
 }
 
+function getAllCategories() {
+  const seen = new Set();
+  const list = [];
+  const pushUnique = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean || clean.toLowerCase() === 'todos') return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    list.push(clean);
+  };
+  for (const p of state.pads) pushUnique(p.category || 'Custom');
+  for (const c of state.categories) pushUnique(c);
+  return list;
+}
+
+function syncCategorySuggestions(cats) {
+  if (!el.categorySuggestions) return;
+  const baseDefaults = ['Custom', 'Meme', '8D Troll', 'Valorant', 'Discord', 'Música'];
+  const merged = [...new Set([...cats, ...baseDefaults])];
+  el.categorySuggestions.innerHTML = '';
+  for (const c of merged) {
+    const opt = document.createElement('option');
+    opt.value = c;
+    el.categorySuggestions.appendChild(opt);
+  }
+}
+
+function openCategoryModal() {
+  el.categoryForm.reset();
+  el.categoryModal.classList.remove('hidden');
+  setTimeout(() => el.newCategoryName?.focus(), 30);
+}
+
+function closeCategoryModal() {
+  el.categoryModal.classList.add('hidden');
+}
+
 function renderCategories() {
-  const cats = ['Todos', ...new Set(state.pads.map((p) => p.category || 'Custom'))];
+  const userCats = getAllCategories();
+  syncCategorySuggestions(userCats);
+  const cats = ['Todos', ...userCats];
   if (!cats.includes(state.activeCategory)) state.activeCategory = 'Todos';
 
   el.categoryTabs.innerHTML = '';
   for (const cat of cats) {
     const btn = document.createElement('button');
+    btn.type = 'button';
     btn.className = `tab-btn ${cat === state.activeCategory ? 'active' : ''}`;
-    btn.textContent = cat;
+
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = cat;
+    btn.appendChild(labelSpan);
+
+    // Allow removing empty custom-created categories directly from the tab
+    const isEmptyCustom =
+      cat !== 'Todos' &&
+      state.categories.some((c) => c.toLowerCase() === cat.toLowerCase()) &&
+      !state.pads.some((p) => (p.category || '').toLowerCase() === cat.toLowerCase());
+    if (isEmptyCustom) {
+      const del = document.createElement('span');
+      del.className = 'tab-cat-del';
+      del.title = `Remover categoria vazia "${cat}"`;
+      del.textContent = '×';
+      del.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await fetch(`/api/sounds/categories/${encodeURIComponent(cat)}`, { method: 'DELETE' });
+        if (state.activeCategory === cat) state.activeCategory = 'Todos';
+        await loadLibrary();
+        showToast(`Categoria "${cat}" removida.`);
+      });
+      btn.appendChild(del);
+    }
+
     btn.addEventListener('click', () => {
       state.activeCategory = cat;
       renderCategories();
@@ -892,6 +1034,14 @@ function renderCategories() {
     });
     el.categoryTabs.appendChild(btn);
   }
+
+  const addCatBtn = document.createElement('button');
+  addCatBtn.type = 'button';
+  addCatBtn.className = 'tab-btn tab-btn-add';
+  addCatBtn.textContent = '+ Nova Categoria';
+  addCatBtn.title = 'Criar uma nova categoria para organizar seus sons';
+  addCatBtn.addEventListener('click', openCategoryModal);
+  el.categoryTabs.appendChild(addCatBtn);
 }
 
 function renderPads() {
@@ -1258,8 +1408,34 @@ el.btnRvcMasterToggle.addEventListener('click', toggleRvcVoiceLive);
 el.btnDockMic.addEventListener('click', () => toggleMicPassthrough());
 el.btnMicSwitchCard.addEventListener('click', () => toggleMicPassthrough());
 el.btnMicSelfMonitor.addEventListener('click', () => toggleMicSelfMonitor());
+el.btnDeckMonitorToggle?.addEventListener('click', () => toggleMonitor());
 el.btnDockMonitor.addEventListener('click', () => toggleMonitor());
 el.btnMonitorSwitchCard.addEventListener('click', () => toggleMonitor());
+
+// Create Category Modal Events
+el.btnCloseCategoryModal?.addEventListener('click', closeCategoryModal);
+el.btnCancelCategory?.addEventListener('click', closeCategoryModal);
+el.categoryModal?.addEventListener('click', (e) => { if (e.target === el.categoryModal) closeCategoryModal(); });
+el.categoryForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = el.newCategoryName.value.trim();
+  if (!name) return;
+  try {
+    const res = await fetch('/api/sounds/categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao criar categoria.');
+    closeCategoryModal();
+    state.activeCategory = data.name || name;
+    await loadLibrary();
+    showToast(`Categoria "${state.activeCategory}" criada!`);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
 
 // RVC UI Events
 el.btnRvcPickFolder.addEventListener('click', pickRvcFolder);
@@ -1290,6 +1466,21 @@ document.querySelectorAll('.rvc-tune-preset').forEach((btn) => {
   });
 });
 
+el.selectBeatriceSpeaker?.addEventListener('change', () => {
+  const baseIdx = Number(el.selectBeatriceSpeaker.value) || 0;
+  const curOffset = Number(state.rvc.info?.dstId ?? 0) % 5;
+  const nextDstId = baseIdx * 5 + curOffset;
+  applyRvcSettings({ dstId: nextDstId }, `Locutor Beatrice alterado!`).catch((e) => showToast(e.message));
+});
+
+el.beatricePitchChips?.addEventListener('click', (e) => {
+  const chip = e.target.closest('.beatrice-pitch-chip');
+  if (!chip) return;
+  const baseIdx = Number(el.selectBeatriceSpeaker?.value) || 0;
+  const nextDstId = baseIdx * 5 + Number(chip.dataset.offset);
+  applyRvcSettings({ dstId: nextDstId }, `Tom do Beatrice ajustado (${chip.textContent})!`).catch((e) => showToast(e.message));
+});
+
 el.rvcQualityPresets.addEventListener('click', (e) => {
   const card = e.target.closest('.preset-card');
   if (!card) return;
@@ -1301,7 +1492,8 @@ el.rvcQualityPresets.addEventListener('click', (e) => {
 
 el.btnRvcMonitorToggle.addEventListener('click', async () => {
   const info = state.rvc.info;
-  if (!info) return;
+  if (!info || rvcActionBusy) return;
+  rvcActionBusy = true;
 
   const currentlyOn = (info.serverMonitorDeviceId ?? -1) >= 0 && info.running;
   const chosenMon = Number(el.selectRvcMonitorDevice.value);
@@ -1328,6 +1520,10 @@ el.btnRvcMonitorToggle.addEventListener('click', async () => {
         serverMonitorDeviceId: monId,
         serverAudioStated: 1
       };
+      if ((info.modelSlotIndex ?? -1) < 0 && Array.isArray(info.slots) && info.slots.length > 0) {
+        const preferred = info.slots.find((s) => /\.pth$/i.test(s.modelFile || '')) || info.slots[0];
+        patch.modelSlotIndex = preferred.slotIndex;
+      }
       if (inId >= 0) patch.serverInputDeviceId = inId;
       if (outId >= 0) patch.serverOutputDeviceId = outId;
 
@@ -1337,6 +1533,8 @@ el.btnRvcMonitorToggle.addEventListener('click', async () => {
     }
   } catch (err) {
     showToast(err.message);
+  } finally {
+    rvcActionBusy = false;
   }
 });
 
