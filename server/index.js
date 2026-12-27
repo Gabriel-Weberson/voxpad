@@ -2,7 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
-import { configureDataDir, getDataPaths, initStore, loadLibrary } from './services/store.js';
+import { configureDataDir, getDataPaths, initStore, loadLibrary, updateSettings } from './services/store.js';
 import { GlobalHotkeyManager } from './services/hotkeys.js';
 import { createSoundsRouter } from './routes/sounds.js';
 import { createTtsRouter } from './routes/tts.js';
@@ -53,7 +53,7 @@ export async function startVoxPadServer({
   }
 
   let hotkeyManager = null;
-  let hotkeysEnabled = true;
+  let hotkeysEnabled = loadLibrary().settings.globalHotkeysEnabled !== false;
 
   if (!externalHotkeyProvider) {
     hotkeyManager = new GlobalHotkeyManager();
@@ -107,6 +107,7 @@ export async function startVoxPadServer({
 
   app.post('/api/hotkeys/toggle', (req, res) => {
     hotkeysEnabled = Boolean(req.body?.enabled);
+    updateSettings({ globalHotkeysEnabled: hotkeysEnabled });
     refreshHotkeys();
     res.json({ enabled: hotkeysEnabled, hotkeys: getHotkeyStatus() });
   });
@@ -160,10 +161,15 @@ export async function startVoxPadServer({
     broadcastEvent,
     refreshHotkeys,
     stop: async () => {
-      await rvcBridge.stopEngine().catch(() => {});
+      await rvcBridge.stopEngine({ onlyIfManaged: true }).catch(() => {});
+      for (const res of sseClients) {
+        try { res.end(); } catch {}
+      }
+      sseClients.clear();
       return new Promise((resolve) => {
         hotkeyManager?.stop();
         server.close(() => resolve());
+        server.closeAllConnections?.();
       });
     }
   };
@@ -176,7 +182,7 @@ const isDirectRun =
 if (isDirectRun) {
   startVoxPadServer().then(({ port, stop }) => {
     console.log(`\n================================================`);
-    console.log(`  VoxPad 2.0 rodando em: http://localhost:${port}`);
+    console.log(`  VoxPad 3.0 rodando em: http://localhost:${port}`);
     console.log(`  Pressione Ctrl+C para encerrar.`);
     console.log(`================================================\n`);
 

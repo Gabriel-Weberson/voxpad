@@ -771,7 +771,13 @@ export class RvcBridge {
     return this.getStatus();
   }
 
-  async stopEngine() {
+  async stopEngine({ onlyIfManaged = false } = {}) {
+    if (onlyIfManaged && !this.procPid) {
+      this._stopHider();
+      this.starting = false;
+      return;
+    }
+
     // Gracefully stop audio processing first
     await this.updateSetting('serverAudioStated', 0).catch(() => {});
     this._stopHider();
@@ -786,7 +792,9 @@ export class RvcBridge {
       }
       this.procPid = null;
     }
-    killGhostRvcProcesses();
+    if (!onlyIfManaged) {
+      killGhostRvcProcesses();
+    }
     this.starting = false;
   }
 

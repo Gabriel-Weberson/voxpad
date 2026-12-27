@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title VoxPad 3.0 - Soundpad e Voz IA Feminina
+title VoxPad 3.0 - Soundpad 8D e Voz IA
 cd /d "%~dp0"
 
 echo ==================================================

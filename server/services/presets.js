@@ -309,7 +309,7 @@ export const STARTER_PRESETS = [
   },
   {
     id: 'preset-toc-toc-porta',
-    name: 'Toc-Toc Porta (Valorant)',
+    name: 'Toc-Toc Atrás da Porta',
     category: 'Realista',
     filename: 'toc-toc-porta-valorant.wav',
     isPreset: true,

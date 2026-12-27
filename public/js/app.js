@@ -557,16 +557,31 @@ function renderRvcUI() {
     }
   }
 
-  // Populate RVC Audio Devices with smart auto-defaults (USB Mic, VB-Cable Output, USB Headset Monitor)
-  const bestIn = info.inputDevices.some((d) => d.index === info.serverInputDeviceId)
-    ? info.serverInputDeviceId
-    : findBestMicIndex(info.inputDevices);
-  const bestOut = info.outputDevices.some((d) => d.index === info.serverOutputDeviceId)
-    ? info.serverOutputDeviceId
-    : findBestCableIndex(info.outputDevices);
-  const bestMon = info.serverMonitorDeviceId >= 0 && info.outputDevices.some((d) => d.index === info.serverMonitorDeviceId)
+  // Populate RVC Audio Devices while RESPECTING user's saved/selected choices across 5s polls!
+  const hasDev = (list, id) => Number.isInteger(id) && id >= 0 && list.some((d) => d.index === id);
+  const savedIn = Number(state.prefs.rvcInputId);
+  const savedOut = Number(state.prefs.rvcOutputId);
+  const savedMon = Number(state.prefs.rvcMonitorId);
+
+  const bestIn = hasDev(info.inputDevices, savedIn)
+    ? savedIn
+    : hasDev(info.inputDevices, info.serverInputDeviceId)
+      ? info.serverInputDeviceId
+      : findBestMicIndex(info.inputDevices);
+
+  const bestOut = hasDev(info.outputDevices, savedOut)
+    ? savedOut
+    : hasDev(info.outputDevices, info.serverOutputDeviceId)
+      ? info.serverOutputDeviceId
+      : findBestCableIndex(info.outputDevices);
+
+  const bestMon = info.running && hasDev(info.outputDevices, info.serverMonitorDeviceId)
     ? info.serverMonitorDeviceId
-    : findBestHeadphoneIndex(info.outputDevices);
+    : hasDev(info.outputDevices, savedMon)
+      ? savedMon
+      : hasDev(info.outputDevices, info.serverMonitorDeviceId)
+        ? info.serverMonitorDeviceId
+        : findBestHeadphoneIndex(info.outputDevices);
 
   populateRvcDeviceSelect(el.selectRvcInput, info.inputDevices, bestIn, 'Selecione seu Microfone');
   populateRvcDeviceSelect(el.selectRvcOutput, info.outputDevices, bestOut, 'Selecione o Cabo Virtual');
@@ -576,6 +591,7 @@ function renderRvcUI() {
 function populateRvcDeviceSelect(selectEl, devices, currentId, placeholder) {
   const sig = devices.map((d) => `${d.index}:${d.name}`).join('|');
   if (selectEl.dataset.sig !== sig) {
+    const prevVal = selectEl.value;
     selectEl.innerHTML = '';
     const ph = document.createElement('option');
     ph.value = '-1';
@@ -589,7 +605,12 @@ function populateRvcDeviceSelect(selectEl, devices, currentId, placeholder) {
       selectEl.appendChild(opt);
     }
     selectEl.dataset.sig = sig;
+    if (prevVal && devices.some((d) => String(d.index) === prevVal)) {
+      selectEl.value = prevVal;
+    }
   }
+  // Never snap a dropdown back while the user is actively interacting with it
+  if (document.activeElement === selectEl) return;
   if (currentId !== undefined && currentId >= 0 && devices.some((d) => d.index === currentId)) {
     selectEl.value = String(currentId);
   }
@@ -1643,11 +1664,39 @@ el.btnRvcMonitorToggle.addEventListener('click', async () => {
   }
 });
 
+el.selectRvcInput?.addEventListener('change', () => {
+  const inId = Number(el.selectRvcInput.value);
+  if (inId >= 0) savePrefs({ rvcInputId: inId });
+});
+
+el.selectRvcOutput?.addEventListener('change', () => {
+  const outId = Number(el.selectRvcOutput.value);
+  if (outId >= 0) savePrefs({ rvcOutputId: outId });
+});
+
+el.selectRvcMonitorDevice?.addEventListener('change', async () => {
+  const monId = Number(el.selectRvcMonitorDevice.value);
+  if (monId >= 0) savePrefs({ rvcMonitorId: monId });
+  const info = state.rvc.info;
+  // If test monitor is currently live, switch to the newly selected headphone immediately!
+  if (info?.running && (info.serverMonitorDeviceId ?? -1) >= 0 && monId >= 0) {
+    try {
+      await applyRvcSettings({ serverMonitorDeviceId: monId }, 'Fone de teste atualizado!');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+});
+
 el.btnRvcApplyDevices.addEventListener('click', async () => {
   const inId = Number(el.selectRvcInput.value);
   const outId = Number(el.selectRvcOutput.value);
+  const chosenMon = Number(el.selectRvcMonitorDevice.value);
+  if (inId >= 0) savePrefs({ rvcInputId: inId });
+  if (outId >= 0) savePrefs({ rvcOutputId: outId });
+  if (chosenMon >= 0) savePrefs({ rvcMonitorId: chosenMon });
   const monOn = (state.rvc.info?.serverMonitorDeviceId ?? -1) >= 0;
-  const monId = monOn ? Number(el.selectRvcMonitorDevice.value) : -1;
+  const monId = monOn ? chosenMon : -1;
   try {
     await applyRvcSettings(
       { enableServerAudio: 1, serverInputDeviceId: inId, serverOutputDeviceId: outId, serverMonitorDeviceId: monId },
