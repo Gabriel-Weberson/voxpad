@@ -461,7 +461,7 @@
         </div>
 
         <div class="field-group">
-          <label for="ttsText">Texto <span class="hint-inline">(Ctrl+Enter fala)</span></label>
+          <label for="ttsText">Texto <span class="hint-inline">(Ctrl+Enter fala na call)</span></label>
           <textarea id="ttsText" rows="3" maxlength="450" placeholder="Ex.: Ei, tem alguém batendo na sua porta?"></textarea>
         </div>
 
@@ -503,11 +503,20 @@
               <select id="ttsPadCategory"></select>
             </div>
           </div>
+
+          <div class="field-group tts-test-output-box">
+            <label for="selectTtsTestOut">🎧 Saída de Voz de Teste <span class="hint-inline">(só no seu fone)</span></label>
+            <select id="selectTtsTestOut"></select>
+            <p class="field-hint">Usada ao clicar em <strong>Ouvir Teste</strong> — não envia para a call nem para o jogo.</p>
+          </div>
         </div>
 
-        <div class="tts-actions">
-          <button id="btnTtsSpeak" class="btn btn-primary">▶ Falar Agora</button>
-          <button id="btnTtsSavePad" class="btn btn-secondary">+ Salvar Botão</button>
+        <div class="tts-actions-stack">
+          <div class="tts-actions">
+            <button id="btnTtsPreview" class="btn btn-secondary">🎧 Ouvir Teste</button>
+            <button id="btnTtsSpeak" class="btn btn-primary">📢 Falar na Call</button>
+          </div>
+          <button id="btnTtsSavePad" class="btn btn-ghost btn-full">+ Salvar Botão no Soundpad</button>
         </div>
       </section>
 

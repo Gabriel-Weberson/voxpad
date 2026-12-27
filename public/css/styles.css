@@ -1136,6 +1136,21 @@ code {
 .chip:hover { border-color: var(--accent); color: #fff; }
 
 .tts-controls { display: flex; flex-direction: column; gap: 8px; }
+.tts-test-output-box {
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 10px;
+  padding: 9px 10px;
+  margin-top: 2px;
+}
+.tts-test-output-box label { color: var(--cyan, #38bdf8); }
+.field-hint {
+  margin: 5px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: var(--text-dim, #94a3b8);
+}
+.tts-actions-stack { display: flex; flex-direction: column; gap: 8px; }
 .tts-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 .drop-overlay {

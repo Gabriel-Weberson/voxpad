@@ -27,6 +27,13 @@ export class VoxAudioEngine {
     this.virtualReverbConvolver = null;
     this.virtualReverbOutGain = null;
 
+    // Dedicated Preview-Only AudioContext (e.g., TTS test output — NEVER routes to virtual cable)
+    this.previewCtx = null;
+    this.previewMasterGain = null;
+    this.previewReverbConvolver = null;
+    this.previewReverbOutGain = null;
+    this.previewSinkId = null;
+
     // Mic passthrough & optional self-monitor
     this.micStream = null;
     this.virtualMicSource = null;
@@ -482,6 +489,91 @@ export class VoxAudioEngine {
     return this._playDecodedPair(monitorBuf, virtualBuf, options);
   }
 
+  async _ensurePreviewContext(deviceId = '') {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!this.previewCtx) {
+      this.previewCtx = new AudioCtx({ latencyHint: 'interactive', sampleRate: 48000 });
+      this._configureListener(this.previewCtx);
+
+      this.previewMasterGain = this.previewCtx.createGain();
+      this.previewMasterGain.gain.value = 1.0;
+
+      const prevLimiter = this.previewCtx.createDynamicsCompressor();
+      prevLimiter.threshold.value = -3;
+      prevLimiter.knee.value = 12;
+      prevLimiter.ratio.value = 8;
+      prevLimiter.attack.value = 0.003;
+      prevLimiter.release.value = 0.12;
+
+      this.previewMasterGain.connect(prevLimiter);
+      prevLimiter.connect(this.previewCtx.destination);
+
+      this.previewReverbConvolver = this.previewCtx.createConvolver();
+      this.previewReverbConvolver.buffer = this._createRoomImpulse(this.previewCtx, 1.25, 3.0);
+      this.previewReverbOutGain = this.previewCtx.createGain();
+      this.previewReverbOutGain.gain.value = 1.0;
+      this.previewReverbConvolver.connect(this.previewReverbOutGain);
+      this.previewReverbOutGain.connect(this.previewMasterGain);
+    }
+
+    const targetSink = deviceId || '';
+    if (this.supportsSetSinkId() && this.previewSinkId !== targetSink) {
+      await this.previewCtx.setSinkId(targetSink);
+      this.previewSinkId = targetSink;
+    }
+
+    if (this.previewCtx.state === 'suspended') {
+      await this.previewCtx.resume().catch(() => {});
+    }
+    return this.previewCtx;
+  }
+
+  /**
+   * Plays an ArrayBuffer ONLY on the explicitly chosen test output device (local headphone).
+   * Never sends audio to VB-Cable and ignores Soundpad's monitorMuted flag.
+   */
+  async playPreviewArrayBuffer(
+    arrayBuffer,
+    { deviceId = '', volume = 1.0, spatialMode = 'normal', padId = '__tts-preview__', onEnded } = {}
+  ) {
+    const gen = this.playGeneration;
+    await this.init();
+    const pCtx = await this._ensurePreviewContext(deviceId);
+    const decoded = await pCtx.decodeAudioData(arrayBuffer.slice(0));
+    if (gen !== this.playGeneration) return null;
+
+    const effectiveMode = this.spatialOverride ? this.globalSpatialMode : spatialMode;
+    const voice = {
+      padId,
+      mode: spatialMode,
+      durationSec: decoded.duration || 1,
+      startedAt: performance.now(),
+      legs: []
+    };
+    const wetAmount = this._effectiveReverb(voice);
+
+    const prevLeg = this._buildLeg(
+      pCtx,
+      decoded,
+      this.previewMasterGain,
+      this.previewReverbConvolver,
+      this.previewReverbOutGain,
+      { volume, effectiveMode, wetAmount }
+    );
+    voice.legs.push(prevLeg);
+
+    this._applySpatialPosition(voice, performance.now());
+    this.activeVoices.add(voice);
+
+    prevLeg.source.onended = () => {
+      this._disconnectLeg(prevLeg);
+      this.activeVoices.delete(voice);
+      onEnded?.();
+    };
+    prevLeg.source.start(pCtx.currentTime);
+    return voice;
+  }
+
   /**
    * Plays a crisp rhythmic spatial test pulse so the user can immediately verify 8D modes.
    */
@@ -703,6 +795,12 @@ export class VoxAudioEngine {
       this.virtualReverbOutGain.gain.cancelScheduledValues(now);
       this.virtualReverbOutGain.gain.setValueAtTime(0, now);
       this.virtualReverbOutGain.gain.setValueAtTime(1.0, now + 0.08);
+    }
+    if (this.previewReverbOutGain && this.previewCtx) {
+      const now = this.previewCtx.currentTime;
+      this.previewReverbOutGain.gain.cancelScheduledValues(now);
+      this.previewReverbOutGain.gain.setValueAtTime(0, now);
+      this.previewReverbOutGain.gain.setValueAtTime(1.0, now + 0.08);
     }
     return hadActive;
   }

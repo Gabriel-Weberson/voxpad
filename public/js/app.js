@@ -166,6 +166,8 @@ const el = {
   selectTtsSpatial: document.getElementById('selectTtsSpatial'),
   ttsPadName: document.getElementById('ttsPadName'),
   ttsPadCategory: document.getElementById('ttsPadCategory'),
+  selectTtsTestOut: document.getElementById('selectTtsTestOut'),
+  btnTtsPreview: document.getElementById('btnTtsPreview'),
   btnTtsSpeak: document.getElementById('btnTtsSpeak'),
   btnTtsSavePad: document.getElementById('btnTtsSavePad'),
 
@@ -1074,6 +1076,25 @@ async function refreshDevices() {
     el.selectMonitorOut.value = state.prefs.monitorOutId;
   }
 
+  if (el.selectTtsTestOut) {
+    el.selectTtsTestOut.innerHTML = '';
+    const ttsDef = document.createElement('option');
+    ttsDef.value = '';
+    ttsDef.textContent = 'Fone Padrão do Windows';
+    el.selectTtsTestOut.appendChild(ttsDef);
+    for (const d of outputs) {
+      if (isVirtualCableLabel(d.label)) continue;
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label;
+      el.selectTtsTestOut.appendChild(opt);
+    }
+    const savedTtsTest = state.prefs.ttsTestOutId ?? state.prefs.monitorOutId ?? '';
+    if (savedTtsTest && outputs.some((d) => d.deviceId === savedTtsTest)) {
+      el.selectTtsTestOut.value = savedTtsTest;
+    }
+  }
+
   syncVirtualCableUI();
 
   if (engine.initialized) {
@@ -1477,11 +1498,21 @@ async function triggerPad(pad) {
   }
 }
 
+function resetTtsButtons() {
+  if (el.btnTtsPreview) {
+    el.btnTtsPreview.disabled = false;
+    el.btnTtsPreview.textContent = '🎧 Ouvir Teste';
+  }
+  if (el.btnTtsSpeak) {
+    el.btnTtsSpeak.disabled = false;
+    el.btnTtsSpeak.textContent = '📢 Falar na Call';
+  }
+}
+
 function stopEverything({ showFeedback = true } = {}) {
   ttsAbortController?.abort();
   const hadActive = engine.stopAll();
-  el.btnTtsSpeak.disabled = false;
-  el.btnTtsSpeak.textContent = '▶ Falar Agora';
+  resetTtsButtons();
   if (showFeedback) {
     showToast(hadActive ? '■ Todos os sons foram parados!' : 'Nenhum som tocando no momento.');
   }
@@ -1584,16 +1615,29 @@ async function loadVoices() {
   if (state.prefs.ttsVoice) el.selectTtsVoice.value = state.prefs.ttsVoice;
 }
 
-async function speakTtsNow() {
+async function runTtsPlayback(mode = 'call') {
+  const isPreview = mode === 'preview';
   const text = el.ttsText.value.trim();
   if (!text) return showToast('Digite uma frase para a voz de IA falar.');
 
+  if (!isPreview && !el.selectVirtualOut?.value) {
+    showToast('Aviso: nenhum Cabo Virtual selecionado na aba Áudio — configure para enviar na call.');
+  }
+
   ttsAbortController?.abort();
+  engine.stopPad('__tts-preview__');
+  engine.stopPad('__tts-live__');
   ttsAbortController = new AbortController();
   const { signal } = ttsAbortController;
 
-  el.btnTtsSpeak.disabled = true;
-  el.btnTtsSpeak.textContent = 'Gerando voz...';
+  const activeBtn = isPreview ? el.btnTtsPreview : el.btnTtsSpeak;
+  const otherBtn = isPreview ? el.btnTtsSpeak : el.btnTtsPreview;
+  if (activeBtn) {
+    activeBtn.disabled = true;
+    activeBtn.textContent = 'Gerando voz...';
+  }
+  if (otherBtn) otherBtn.disabled = true;
+
   try {
     await ensureAudioReady({ silent: true });
     const res = await fetch('/api/tts/speak', {
@@ -1613,25 +1657,39 @@ async function speakTtsNow() {
     }
     const audioArr = await res.arrayBuffer();
     if (signal.aborted) return;
-    el.btnTtsSpeak.textContent = '🔊 Falando...';
-    const voice = await engine.playArrayBuffer(audioArr, {
-      volume: 1.05,
-      spatialMode: el.selectTtsSpatial.value,
-      padId: '__tts-live__',
-      onEnded: () => {
-        el.btnTtsSpeak.disabled = false;
-        el.btnTtsSpeak.textContent = '▶ Falar Agora';
-      }
-    });
-    if (!voice) {
-      el.btnTtsSpeak.disabled = false;
-      el.btnTtsSpeak.textContent = '▶ Falar Agora';
+
+    if (activeBtn) {
+      activeBtn.textContent = isPreview ? '🎧 Ouvindo teste...' : '📢 Falando na call...';
     }
+
+    const voice = isPreview
+      ? await engine.playPreviewArrayBuffer(audioArr, {
+          deviceId: el.selectTtsTestOut?.value || '',
+          volume: 1.05,
+          spatialMode: el.selectTtsSpatial.value,
+          padId: '__tts-preview__',
+          onEnded: resetTtsButtons
+        })
+      : await engine.playArrayBuffer(audioArr, {
+          volume: 1.05,
+          spatialMode: el.selectTtsSpatial.value,
+          padId: '__tts-live__',
+          onEnded: resetTtsButtons
+        });
+
+    if (!voice) resetTtsButtons();
   } catch (err) {
     if (err.name !== 'AbortError') showToast(err.message);
-    el.btnTtsSpeak.disabled = false;
-    el.btnTtsSpeak.textContent = '▶ Falar Agora';
+    resetTtsButtons();
   }
+}
+
+async function speakTtsNow() {
+  return runTtsPlayback('call');
+}
+
+async function previewTtsNow() {
+  return runTtsPlayback('preview');
 }
 
 async function saveTtsAsPad() {
@@ -1662,7 +1720,7 @@ async function saveTtsAsPad() {
     showToast(err.message);
   } finally {
     el.btnTtsSavePad.disabled = false;
-    el.btnTtsSavePad.textContent = '+ Salvar Botão';
+    el.btnTtsSavePad.textContent = '+ Salvar Botão no Soundpad';
   }
 }
 
@@ -2368,6 +2426,9 @@ el.sysImportBackupInput?.addEventListener('change', async (e) => {
 
 // Drawer TTS Events
 el.selectTtsVoice.addEventListener('change', () => savePrefs({ ttsVoice: el.selectTtsVoice.value }));
+el.selectTtsTestOut?.addEventListener('change', () => {
+  savePrefs({ ttsTestOutId: el.selectTtsTestOut.value });
+});
 el.rangeTtsRate.addEventListener('input', () => {
   const v = Number(el.rangeTtsRate.value);
   el.valTtsRate.textContent = v === 0 ? 'Normal' : `${v > 0 ? '+' : ''}${v}%`;
@@ -2380,6 +2441,7 @@ el.ttsText.addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'Ente
 document.querySelectorAll('.chip[data-phrase]').forEach((chip) => {
   chip.addEventListener('click', () => { el.ttsText.value = chip.dataset.phrase; });
 });
+el.btnTtsPreview?.addEventListener('click', previewTtsNow);
 el.btnTtsSpeak.addEventListener('click', speakTtsNow);
 el.btnTtsSavePad.addEventListener('click', saveTtsAsPad);
 
