@@ -168,6 +168,9 @@
               <button type="button" class="chip rvc-tune-preset" data-tune="10">+10 Natural</button>
               <button type="button" class="chip rvc-tune-preset" data-tune="12">+12 Aguda</button>
             </div>
+            <p class="panel-sub" style="margin: 8px 0 0; font-size: 0.78rem;">
+              💡 <strong>Dica de Tom (semitons):</strong> voz masculina → feminina costuma ficar melhor entre <strong>+10 e +12</strong>; feminina → masculina entre <strong>-10 e -12</strong>; mesmo gênero perto de <strong>0</strong>.
+            </p>
           </div>
 
           <div class="tuning-block hidden" id="rvcBeatriceBlock">
@@ -707,6 +710,9 @@
         <button id="btnCloseRvcUpload" class="btn-icon" aria-label="Fechar">✕</button>
       </div>
       <form id="rvcUploadForm" class="modal-body">
+        <p class="panel-sub" style="margin: 0 0 10px;">
+          Baixe qualquer modelo de voz RVC (<code>.pth</code>) da comunidade (ex.: HuggingFace, Weights.gg) e importe aqui para usar ao vivo no motor de IA.
+        </p>
         <div class="field-group">
           <label for="rvcPthInput">Arquivo do Modelo (<code>.pth</code> — obrigatório)</label>
           <input type="file" id="rvcPthInput" accept=".pth" required />
@@ -785,7 +791,7 @@
               <option value="pingpong">🎧 Esq ↔ Dir</option>
               <option value="left">◀ Só Esquerda</option>
               <option value="right">▶ Só Direita</option>
-              <option value="door">🚪 Porta (Valorant)</option>
+              <option value="door">🚪 Atrás da Porta</option>
             </select>
           </div>
         </div>
