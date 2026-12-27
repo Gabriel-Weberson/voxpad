@@ -55,6 +55,9 @@
           <div class="tabs-row" id="categoryTabs"></div>
 
           <div class="deck-actions">
+            <button id="btnStopAll" class="btn btn-stop btn-sm hidden" title="Parar todos os sons agora (Ctrl+Alt+Num0 ou Esc)">
+              ■ Parar
+            </button>
             <button id="btnDeckMonitorToggle" class="toggle-pill pill-off" title="Padrão OFF (você não ouve os efeitos no fone, mas eles continuam saindo em calls e jogos). Ligue se quiser ouvir.">
               <span class="pill-dot"></span>
               <span id="deckMonitorLabel">🔇 Ouvir Efeitos: OFF</span>
@@ -62,9 +65,6 @@
             <button id="btnOverlapToggle" class="toggle-pill pill-off" title="OFF = 1 som por vez (clicar novamente para o som). ON = sobrepor vários sons.">
               <span class="pill-dot"></span>
               <span id="overlapLabel">Sobrepor: OFF</span>
-            </button>
-            <button id="btnOpenUploadModal" class="btn btn-accent btn-sm">
-              + Adicionar MP3 / Áudio
             </button>
           </div>
         </div>
@@ -281,12 +281,6 @@
           <span>DIR</span>
           <div class="meter-track"><div id="meterRight" class="meter-fill meter-stereo"></div></div>
         </div>
-      </div>
-
-      <div class="dock-right">
-        <button id="btnStopAll" class="btn btn-stop" title="Parar todos os sons agora (Ctrl+Alt+Num0 ou Esc)">
-          ■ PARAR TUDO
-        </button>
       </div>
     </footer>
   </div>

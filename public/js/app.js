@@ -808,8 +808,11 @@ function startVisualLoop() {
     el.btnTestSpatial.textContent = testActive ? '■ Parar Teste 8D' : '🔊 Testar Efeito 8D no Fone';
 
     const count = engine.activeVoices.size;
-    el.btnStopAll.classList.toggle('has-active', count > 0);
-    el.btnStopAll.textContent = count > 0 ? `■ PARAR (${count})` : '■ PARAR TUDO';
+    if (el.btnStopAll) {
+      el.btnStopAll.classList.toggle('hidden', count === 0);
+      el.btnStopAll.classList.toggle('has-active', count > 0);
+      el.btnStopAll.textContent = count > 1 ? `■ Parar Tudo (${count})` : '■ Parar';
+    }
 
     requestAnimationFrame(frame);
   };
@@ -1771,7 +1774,7 @@ el.rangeReverbWet.addEventListener('input', () => {
 });
 
 // Soundpad Upload & Drag-Drop
-el.btnOpenUploadModal.addEventListener('click', () => openUploadModal());
+el.btnOpenUploadModal?.addEventListener('click', () => openUploadModal());
 el.btnCloseUploadModal.addEventListener('click', closeUploadModal);
 el.btnCancelUpload.addEventListener('click', closeUploadModal);
 el.uploadModal.addEventListener('click', (e) => { if (e.target === el.uploadModal) closeUploadModal(); });
