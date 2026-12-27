@@ -1,8 +1,9 @@
 import http from 'node:http';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
-import { configureDataDir, getDataPaths, initStore, loadLibrary, updateSettings } from './services/store.js';
+import { configureDataDir, getDataPaths, initStore, loadLibrary, saveLibrary, updateSettings } from './services/store.js';
 import { GlobalHotkeyManager } from './services/hotkeys.js';
 import { createSoundsRouter } from './routes/sounds.js';
 import { createTtsRouter } from './routes/tts.js';
@@ -22,7 +23,8 @@ export async function startVoxPadServer({
   port = Number(process.env.PORT) || 3480,
   dataDir = null,
   externalHotkeyProvider = null,
-  pickFolder = null
+  pickFolder = null,
+  systemHooks = null
 } = {}) {
   if (dataDir) {
     configureDataDir(dataDir);
@@ -117,6 +119,108 @@ export async function startVoxPadServer({
     }
     refreshHotkeys();
     res.json({ settings: updated, hotkeys: getHotkeyStatus() });
+  });
+
+  app.get('/api/system/info', (_req, res) => {
+    const lib = loadLibrary();
+    const { dataDir: activeDataDir } = getDataPaths();
+    res.json({
+      isDesktop: Boolean(externalHotkeyProvider),
+      canAutostart: typeof systemHooks?.setOpenAtLogin === 'function',
+      openAtLogin: typeof systemHooks?.getOpenAtLogin === 'function' ? systemHooks.getOpenAtLogin() : false,
+      dataDir: activeDataDir,
+      settings: lib.settings
+    });
+  });
+
+  app.post('/api/system/autostart', (req, res) => {
+    try {
+      if (typeof systemHooks?.setOpenAtLogin !== 'function') {
+        return res.status(400).json({ error: 'Iniciar com o Windows só está disponível no aplicativo desktop.' });
+      }
+      const openAtLogin = systemHooks.setOpenAtLogin(Boolean(req.body?.openAtLogin));
+      res.json({ openAtLogin });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Falha ao configurar inicialização automática.' });
+    }
+  });
+
+  app.post('/api/system/open-data-folder', async (_req, res) => {
+    try {
+      const { dataDir: activeDataDir } = getDataPaths();
+      if (typeof systemHooks?.openDataFolder === 'function') {
+        await systemHooks.openDataFolder();
+      } else if (process.platform === 'win32') {
+        spawn('explorer.exe', [activeDataDir], { detached: true, stdio: 'ignore' }).unref();
+      }
+      res.json({ ok: true, dataDir: activeDataDir });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Falha ao abrir pasta de dados.' });
+    }
+  });
+
+  app.get('/api/system/backup', (_req, res) => {
+    const lib = loadLibrary();
+    const payload = {
+      app: 'VoxPad',
+      exportedAt: new Date().toISOString(),
+      version: lib.version,
+      settings: lib.settings,
+      categories: lib.categories,
+      pads: lib.pads
+    };
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="voxpad-backup.json"');
+    res.send(JSON.stringify(payload, null, 2));
+  });
+
+  app.post('/api/system/restore-backup', (req, res) => {
+    try {
+      const incoming = req.body;
+      const hasSettings = incoming && typeof incoming.settings === 'object' && incoming.settings !== null && !Array.isArray(incoming.settings);
+      const hasCategories = Array.isArray(incoming?.categories);
+      const hasPads = Array.isArray(incoming?.pads);
+      if (!incoming || typeof incoming !== 'object' || (!hasSettings && !hasCategories && !hasPads)) {
+        return res.status(400).json({ error: 'Arquivo de backup inválido (nenhum dado do VoxPad encontrado).' });
+      }
+      if (hasSettings) {
+        updateSettings(incoming.settings);
+      }
+      const refreshed = loadLibrary();
+      if (hasCategories) {
+        const merged = new Set(refreshed.categories.map((c) => c.toLowerCase()));
+        for (const cat of incoming.categories) {
+          const clean = String(cat || '').trim().slice(0, 24);
+          if (clean && clean.toLowerCase() !== 'todos' && !merged.has(clean.toLowerCase())) {
+            refreshed.categories.push(clean);
+            merged.add(clean.toLowerCase());
+          }
+        }
+      }
+      // Restore pad metadata (name, category, color, hotkey, volume, spatialMode) for matching pad IDs
+      if (Array.isArray(incoming.pads)) {
+        const byId = new Map(incoming.pads.filter((p) => p?.id).map((p) => [p.id, p]));
+        refreshed.pads = refreshed.pads.map((p) => {
+          const saved = byId.get(p.id);
+          if (!saved) return p;
+          return {
+            ...p,
+            name: saved.name ?? p.name,
+            category: saved.category ?? p.category,
+            color: saved.color ?? p.color,
+            hotkey: saved.hotkey ?? p.hotkey,
+            volume: saved.volume ?? p.volume,
+            spatialMode: saved.spatialMode ?? p.spatialMode
+          };
+        });
+      }
+      saveLibrary(refreshed);
+      hotkeysEnabled = refreshed.settings.globalHotkeysEnabled !== false;
+      refreshHotkeys();
+      res.json({ ok: true, settings: refreshed.settings, categories: refreshed.categories, padsCount: refreshed.pads.length });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'Falha ao importar backup.' });
+    }
   });
 
   app.post('/api/hotkeys/toggle', (req, res) => {

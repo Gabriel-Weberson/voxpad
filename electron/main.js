@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, session, shell, Tray } from 'electron';
 import { startVoxPadServer } from '../server/index.js';
+import { loadLibrary } from '../server/services/store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ICON_PATH = path.resolve(__dirname, '../build/icon.png');
@@ -19,6 +20,7 @@ let mainWindow = null;
 let tray = null;
 let serverHandle = null;
 let isQuitting = false;
+let shownTrayHint = false;
 
 /**
  * Converts VoxPad hotkey strings (e.g. "Ctrl+Alt+Numpad1") to Electron accelerators ("CommandOrControl+Alt+num1").
@@ -142,20 +144,21 @@ function createTray() {
   });
 }
 
-function createWindow(url) {
+function createWindow(url, { startHidden = false } = {}) {
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 840,
     minWidth: 960,
     minHeight: 660,
-    title: 'VoxPad — Soundpad Virtual 8D & Voz IA',
+    show: !startHidden,
+    title: 'VoxPad — Soundpad 8D & Voz IA',
     backgroundColor: '#090b10',
     icon: ICON_PATH,
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false // Keep Web Audio 8D smooth even when minimized in Valorant!
+      backgroundThrottling: false // Keep Web Audio 8D smooth even when minimized in games!
     }
   });
 
@@ -168,11 +171,23 @@ function createWindow(url) {
   });
   mainWindow.loadURL(url);
 
-  // Minimize to System Tray on close so global hotkeys keep working during Valorant matches
+  // Respect user's minimizeToTrayOnClose preference
   mainWindow.on('close', (event) => {
-    if (!isQuitting) {
+    const minimizeOnClose = loadLibrary().settings.minimizeToTrayOnClose !== false;
+    if (!isQuitting && minimizeOnClose) {
       event.preventDefault();
       mainWindow.hide();
+      if (!shownTrayHint && tray && typeof tray.displayBalloon === 'function') {
+        shownTrayHint = true;
+        try {
+          tray.displayBalloon({
+            title: 'VoxPad continua em segundo plano',
+            content: 'Seus atalhos globais seguem ativos. Clique com o botão direito no ícone da bandeja para sair.'
+          });
+        } catch {}
+      }
+    } else {
+      isQuitting = true;
     }
   });
 }
@@ -207,6 +222,25 @@ app.whenReady().then(async () => {
       });
       if (res.canceled || !res.filePaths?.length) return '';
       return res.filePaths[0];
+    },
+    systemHooks: {
+      getOpenAtLogin: () => {
+        try {
+          return Boolean(app.getLoginItemSettings().openAtLogin);
+        } catch {
+          return false;
+        }
+      },
+      setOpenAtLogin: (enabled) => {
+        app.setLoginItemSettings({
+          openAtLogin: Boolean(enabled),
+          args: ['--autostart']
+        });
+        return Boolean(app.getLoginItemSettings().openAtLogin);
+      },
+      openDataFolder: async () => {
+        await shell.openPath(userDataDir);
+      }
     }
   });
 
@@ -215,8 +249,12 @@ app.whenReady().then(async () => {
   };
   serverHandle.refreshHotkeys();
 
+  const lib = loadLibrary();
+  const isAutostartLaunch = process.argv.includes('--autostart');
+  const startHidden = Boolean(lib.settings.startMinimized || isAutostartLaunch);
+
   createTray();
-  createWindow(serverHandle.url);
+  createWindow(serverHandle.url, { startHidden });
 });
 
 app.on('before-quit', async () => {

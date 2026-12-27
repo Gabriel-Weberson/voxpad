@@ -178,6 +178,13 @@ const el = {
   btnClearHotkeyToggleVoice: document.getElementById('btnClearHotkeyToggleVoice'),
   hotkeyToggleMic: document.getElementById('hotkeyToggleMic'),
   btnClearHotkeyToggleMic: document.getElementById('btnClearHotkeyToggleMic'),
+  btnSysOpenAtLogin: document.getElementById('btnSysOpenAtLogin'),
+  btnSysStartMinimized: document.getElementById('btnSysStartMinimized'),
+  btnSysMinimizeOnClose: document.getElementById('btnSysMinimizeOnClose'),
+  btnSysOpenDataDir: document.getElementById('btnSysOpenDataDir'),
+  btnSysExportBackup: document.getElementById('btnSysExportBackup'),
+  btnSysImportBackup: document.getElementById('btnSysImportBackup'),
+  sysImportBackupInput: document.getElementById('sysImportBackupInput'),
   btnRestorePresets: document.getElementById('btnRestorePresets'),
 
   // Bottom Control Dock
@@ -1132,10 +1139,34 @@ async function loadLibrary() {
   renderPads();
 }
 
+function syncSwitchBtn(btn, isOn) {
+  if (!btn) return;
+  btn.className = `switch-btn ${isOn ? 'on' : 'off'}`;
+  btn.setAttribute('aria-pressed', String(Boolean(isOn)));
+  const txt = btn.querySelector('.switch-text');
+  if (txt) txt.textContent = isOn ? 'ON' : 'OFF';
+}
+
 function syncServerSettingsUI(s = {}) {
   if (el.hotkeyStopAll) el.hotkeyStopAll.value = s.stopAllHotkey ?? 'Ctrl+Alt+Numpad0';
   if (el.hotkeyToggleVoice) el.hotkeyToggleVoice.value = s.toggleVoiceHotkey || '';
   if (el.hotkeyToggleMic) el.hotkeyToggleMic.value = s.toggleMicHotkey || '';
+  syncSwitchBtn(el.btnSysStartMinimized, Boolean(s.startMinimized));
+  syncSwitchBtn(el.btnSysMinimizeOnClose, s.minimizeToTrayOnClose !== false);
+}
+
+async function loadSystemInfo() {
+  try {
+    const info = await fetch('/api/system/info').then((r) => r.json());
+    if (el.btnSysOpenAtLogin) {
+      el.btnSysOpenAtLogin.disabled = !info.canAutostart;
+      syncSwitchBtn(el.btnSysOpenAtLogin, Boolean(info.openAtLogin));
+    }
+    if (info.settings) {
+      state.serverSettings = info.settings;
+      syncServerSettingsUI(info.settings);
+    }
+  } catch {}
 }
 
 async function saveServerSettings(patch, toastMsg = '') {
@@ -2253,6 +2284,88 @@ el.btnRestorePresets.addEventListener('click', async () => {
   showToast('Presets iniciais restaurados!');
 });
 
+// Desktop System Settings & Backup Events
+el.btnSysOpenAtLogin?.addEventListener('click', async () => {
+  const next = el.btnSysOpenAtLogin.getAttribute('aria-pressed') !== 'true';
+  try {
+    const res = await fetch('/api/system/autostart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ openAtLogin: next })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Falha ao alterar inicialização com o Windows.');
+    syncSwitchBtn(el.btnSysOpenAtLogin, Boolean(data.openAtLogin));
+    showToast(data.openAtLogin ? 'VoxPad vai iniciar com o Windows.' : 'Inicialização com o Windows desativada.');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+el.btnSysStartMinimized?.addEventListener('click', () => {
+  const next = !Boolean(state.serverSettings.startMinimized);
+  saveServerSettings(
+    { startMinimized: next },
+    next ? 'VoxPad iniciará minimizado na bandeja.' : 'VoxPad abrirá normalmente na tela.'
+  ).catch((e) => showToast(e.message));
+});
+
+el.btnSysMinimizeOnClose?.addEventListener('click', () => {
+  const next = state.serverSettings.minimizeToTrayOnClose === false;
+  saveServerSettings(
+    { minimizeToTrayOnClose: next },
+    next ? 'Botão X agora minimiza para a bandeja.' : 'Botão X agora fecha o VoxPad por completo.'
+  ).catch((e) => showToast(e.message));
+});
+
+el.btnSysOpenDataDir?.addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/system/open-data-folder', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Falha ao abrir pasta.');
+    showToast('Pasta de dados aberta no Explorer!');
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+el.btnSysExportBackup?.addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = '/api/system/backup';
+  a.download = 'voxpad-backup.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast('Backup exportado (voxpad-backup.json)!');
+});
+
+el.btnSysImportBackup?.addEventListener('click', () => {
+  if (el.sysImportBackupInput) {
+    el.sysImportBackupInput.value = '';
+    el.sysImportBackupInput.click();
+  }
+});
+
+el.sysImportBackupInput?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const res = await fetch('/api/system/restore-backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parsed)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Backup inválido.');
+    await Promise.all([loadLibrary(), loadSystemInfo()]);
+    showToast('Backup restaurado com sucesso!');
+  } catch (err) {
+    showToast(`Erro ao importar backup: ${err.message}`);
+  }
+});
+
 // Drawer TTS Events
 el.selectTtsVoice.addEventListener('change', () => savePrefs({ ttsVoice: el.selectTtsVoice.value }));
 el.rangeTtsRate.addEventListener('input', () => {
@@ -2341,7 +2454,7 @@ async function boot() {
   syncMonitorUI();
   setSpatialMode('normal');
 
-  await Promise.all([loadLibrary(), loadVoices()]);
+  await Promise.all([loadLibrary(), loadVoices(), loadSystemInfo()]);
   await refreshDevices().catch(() => {});
   await ensureAudioReady({ silent: true }).catch(() => syncAudioEngineUI());
 

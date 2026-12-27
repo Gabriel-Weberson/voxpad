@@ -556,6 +556,51 @@
         </div>
 
         <div class="drawer-card">
+          <strong>Comportamento do Aplicativo</strong>
+          <div class="sub-toggle-row">
+            <div>
+              <strong>Iniciar com o Windows</strong>
+              <p>Abre o VoxPad automaticamente ao ligar o PC</p>
+            </div>
+            <button id="btnSysOpenAtLogin" class="switch-btn off" aria-pressed="false">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">OFF</span>
+            </button>
+          </div>
+          <div class="sub-toggle-row">
+            <div>
+              <strong>Iniciar minimizado na bandeja</strong>
+              <p>Começa discreto perto do relógio com atalhos ativos</p>
+            </div>
+            <button id="btnSysStartMinimized" class="switch-btn off" aria-pressed="false">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">OFF</span>
+            </button>
+          </div>
+          <div class="sub-toggle-row">
+            <div>
+              <strong>Minimizar na bandeja ao fechar (X)</strong>
+              <p>Se OFF, clicar no X encerra o VoxPad por completo</p>
+            </div>
+            <button id="btnSysMinimizeOnClose" class="switch-btn on" aria-pressed="true">
+              <span class="switch-thumb"></span>
+              <span class="switch-text">ON</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="drawer-card">
+          <strong>Dados & Backup</strong>
+          <p class="card-sub">Acesse seus arquivos de áudio ou faça backup das configurações, categorias e atalhos.</p>
+          <button id="btnSysOpenDataDir" class="btn btn-secondary btn-sm btn-full">📂 Abrir Pasta de Dados</button>
+          <div class="two-col">
+            <button id="btnSysExportBackup" class="btn btn-ghost btn-sm">⬇ Exportar Backup</button>
+            <button id="btnSysImportBackup" class="btn btn-ghost btn-sm">⬆ Importar Backup</button>
+            <input type="file" id="sysImportBackupInput" accept=".json,application/json" hidden />
+          </div>
+        </div>
+
+        <div class="drawer-card">
           <strong>Presets do Soundpad</strong>
           <p class="card-sub">Restaura os 6 efeitos iniciais (Toc-Toc 8D, Toc-Toc Porta, Ping Falso, etc.) se você apagou algum.</p>
           <button id="btnRestorePresets" class="btn btn-ghost btn-sm btn-full">↻ Restaurar Presets Iniciais</button>
