@@ -9,6 +9,8 @@
     "start": "electron .",
     "start:web": "node server/index.js",
     "dev": "node --watch server/index.js",
+    "lint:syntax": "node scripts/check-syntax.js",
+    "test": "node --test tests/*.test.js",
     "build:icon": "node scripts/generate-icon.js",
     "build:win": "npm run build:icon && electron-builder --win portable --x64",
     "build:dir": "npm run build:icon && electron-builder --win dir --x64"
