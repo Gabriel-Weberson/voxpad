@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 /**
- * Vanguard-Safe Global Hotkey Bridge for Windows.
+ * Anti-Cheat Safe Global Hotkey Bridge for Windows.
  *
  * Uses ONLY the official Win32 RegisterHotKey API (user32.dll) — the same OS mechanism
- * used by OBS, Discord and ShareX. It NEVER installs a low-level keyboard hook
+ * used by standard desktop overlay/streaming tools. It NEVER installs a low-level keyboard hook
  * (WH_KEYBOARD_LL), never injects synthetic input and never reads process memory.
  */
 const VK_MAP = {

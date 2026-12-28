@@ -143,7 +143,7 @@ function generateTocTocDoorMonoFriendly() {
   const left = new Float32Array(len);
   const right = new Float32Array(len);
 
-  // Slightly muffled wooden bedroom door knocks — convincing even in Valorant mono VoIP
+  // Slightly muffled wooden bedroom door knocks — convincing even in mono VoIP voice chats
   mixBinaural(left, right, createWoodKnock(0.22, 0.92, true), 0.10, -0.2, 0.95);
   mixBinaural(left, right, createWoodKnock(0.22, 0.78, true), 0.35, -0.15, 0.88);
   mixBinaural(left, right, createWoodKnock(0.25, 0.98, true), 0.61, -0.2, 0.96);
@@ -309,7 +309,7 @@ export const STARTER_PRESETS = [
   },
   {
     id: 'preset-toc-toc-porta',
-    name: 'Toc-Toc Porta (Valorant)',
+    name: 'Toc-Toc Porta (Realista)',
     category: 'Realista',
     filename: 'toc-toc-porta-valorant.wav',
     isPreset: true,
@@ -322,7 +322,7 @@ export const STARTER_PRESETS = [
   {
     id: 'preset-ping-falso',
     name: 'Ping Alerta Falso',
-    category: 'Discord',
+    category: 'Notificação',
     filename: 'alerta-discord-fake.wav',
     isPreset: true,
     color: '#3b82f6',

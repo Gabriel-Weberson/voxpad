@@ -151,7 +151,7 @@ function createWindow(url) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      backgroundThrottling: false // Keep Web Audio 8D smooth even when minimized in Valorant!
+      backgroundThrottling: false // Keep Web Audio 8D smooth even when minimized behind fullscreen games!
     }
   });
 
@@ -164,7 +164,7 @@ function createWindow(url) {
   });
   mainWindow.loadURL(url);
 
-  // Minimize to System Tray on close so global hotkeys keep working during Valorant matches
+  // Minimize to System Tray on close so global hotkeys keep working during games and calls
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
       event.preventDefault();

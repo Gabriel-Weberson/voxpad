@@ -2,7 +2,7 @@
   "name": "voxpad",
   "version": "3.0.0",
   "author": "Gabriel Weberson <Gabrielweberson@gmail.com>",
-  "description": "Soundpad virtual gratuito com motor de áudio espacial 8D (HRTF) e voz IA feminina em PT-BR para Discord e Valorant",
+  "description": "Soundpad virtual gratuito com recortador de áudio, motor espacial 8D (HRTF) e voz IA em tempo real para calls, jogos e lives",
   "type": "module",
   "main": "electron/main.js",
   "scripts": {
@@ -48,8 +48,10 @@
     "web-audio-api",
     "tts",
     "ai-voice",
-    "discord",
-    "valorant",
+    "audio-trimmer",
+    "rvc",
+    "voip",
+    "gaming",
     "electron"
   ],
   "license": "MIT",

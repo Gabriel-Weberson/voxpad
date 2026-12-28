@@ -20,7 +20,7 @@ const SPATIAL_DESCRIPTIONS = {
   pingpong: 'ATIVO EM TUDO: O som alterna entre o ouvido esquerdo e direito.',
   left: 'ATIVO EM TUDO: O som sai 100% no ouvido esquerdo.',
   right: 'ATIVO EM TUDO: O som sai 100% no ouvido direito.',
-  door: 'ATIVO EM TUDO: Filtro abafado de porta de quarto (Valorant mono).',
+  door: 'ATIVO EM TUDO: Filtro abafado de porta de quarto (ideal para chats de voz mono).',
   manual: 'ATIVO EM TUDO: Arraste o ponto no radar para mover o som.'
 };
 
@@ -350,7 +350,7 @@ function syncVirtualCableUI() {
     el.cardVirtualRoute.classList.remove('card-active');
     el.cardVirtualRoute.classList.add('card-warn');
     el.virtualCableWarningText.innerHTML = rawVal
-      ? 'Você escolheu um fone comum. Para sair no <strong>Valorant/Discord</strong>, selecione <code>CABLE Input</code>.'
+      ? 'Você escolheu um fone comum. Para sair nas suas <strong>calls e jogos</strong>, selecione <code>CABLE Input</code>.'
       : 'Instale o <strong>VB-Cable</strong> gratuito, reinicie o PC e selecione <code>CABLE Input</code>.';
     el.virtualCableWarning.classList.remove('hidden');
     el.btnDockVirtualStatus.className = 'dock-status warn';
@@ -418,7 +418,7 @@ function renderRvcUI() {
     if (state.rvc.lastError) {
       el.rvcHeroSub.textContent = `Aviso: ${state.rvc.lastError}`;
     } else {
-      el.rvcHeroSub.textContent = 'Transforme sua voz ao vivo usando sua GPU NVIDIA. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz no Discord/Valorant.';
+      el.rvcHeroSub.textContent = 'Transforme sua voz ao vivo usando sua placa de vídeo (GPU). Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz nas suas calls e jogos.';
     }
   }
 
@@ -589,7 +589,7 @@ async function toggleRvcVoiceLive() {
     const nextLive = !currentlyLive;
 
     if (nextLive) {
-      // Automatically turn OFF VoxPad raw mic passthrough so voices NEVER duplicate in Discord/Valorant!
+      // Automatically turn OFF VoxPad raw mic passthrough so voices NEVER duplicate in calls/games!
       if (state.micEnabled) {
         await toggleMicPassthrough(false, { silent: true });
       }
@@ -1333,7 +1333,7 @@ el.btnRvcMonitorToggle.addEventListener('click', async () => {
 
       await applyRvcSettings(patch, '🎧 Teste LIGADO — fale no microfone para ouvir sua voz feminina no fone!');
     } else {
-      await applyRvcSettings({ serverMonitorDeviceId: -1 }, 'Teste no fone DESLIGADO (sua voz continua indo pro Discord/Valorant).');
+      await applyRvcSettings({ serverMonitorDeviceId: -1 }, 'Teste no fone DESLIGADO (sua voz continua indo para suas calls e jogos).');
     }
   } catch (err) {
     showToast(err.message);
