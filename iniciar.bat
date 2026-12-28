@@ -1,7 +1,7 @@
 @echo off
-chcp 65001 >nul
-title VoxPad 3.0 - Soundpad e Voz IA Feminina
 cd /d "%~dp0"
+"%SystemRoot%\System32\chcp.com" 65001 >nul
+title VoxPad 3.0 - Soundpad e Voz IA Feminina
 
 echo ==================================================
 echo    VOXPAD 3.0 - Abrindo Aplicativo Desktop
@@ -41,7 +41,6 @@ call npm start
 if %errorlevel% neq 0 (
     echo.
     echo [AVISO] Falha ao abrir via Electron. Abrindo em modo navegador local...
-    start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:3480"
-    node server/index.js
+    node server/index.js --open
 )
 pause

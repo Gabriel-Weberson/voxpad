@@ -20,24 +20,68 @@ let tray = null;
 let serverHandle = null;
 let isQuitting = false;
 
+const MAX_GLOBAL_SHORTCUTS = 40;
+const RESERVED_ACCELERATORS = new Set([
+  'Alt+F4',
+  'CommandOrControl+A',
+  'CommandOrControl+C',
+  'CommandOrControl+V',
+  'CommandOrControl+X',
+  'CommandOrControl+Z',
+  'CommandOrControl+Y',
+  'CommandOrControl+S',
+  'CommandOrControl+W',
+  'CommandOrControl+Q',
+  'CommandOrControl+F',
+  'CommandOrControl+P',
+  'CommandOrControl+R',
+  'CommandOrControl+T',
+  'CommandOrControl+N',
+  'CommandOrControl+L'
+]);
+const ALLOWED_EXTERNAL_HOSTS = new Set(['vb-audio.com']);
+
 /**
  * Converts VoxPad hotkey strings (e.g. "Ctrl+Alt+Numpad1") to Electron accelerators ("CommandOrControl+Alt+num1").
+ * Enforces an explicit key allowlist, requires Ctrl or Alt, and blocks reserved OS shortcuts.
  */
 function toElectronAccelerator(combo) {
-  if (!combo || typeof combo !== 'string') return null;
-  const mapPart = (raw) => {
+  if (!combo || typeof combo !== 'string' || combo.length > 32) return null;
+  const modifiers = new Set();
+  let mainKey = null;
+
+  for (const raw of combo.split('+')) {
     const p = raw.trim();
+    if (!p) continue;
     const u = p.toUpperCase();
-    if (u === 'CTRL' || u === 'CONTROL') return 'CommandOrControl';
-    if (u === 'ALT') return 'Alt';
-    if (u === 'SHIFT') return 'Shift';
-    if (/^NUMPAD([0-9])$/i.test(p)) return `num${p.slice(-1)}`;
-    if (/^F([1-9]|1[0-2])$/i.test(p)) return u;
-    if (p.length === 1) return u;
-    return p;
-  };
-  const parts = combo.split('+').map(mapPart).filter(Boolean);
-  return parts.length > 0 ? parts.join('+') : null;
+    if (u === 'CTRL' || u === 'CONTROL') {
+      modifiers.add('CommandOrControl');
+    } else if (u === 'ALT') {
+      modifiers.add('Alt');
+    } else if (u === 'SHIFT') {
+      modifiers.add('Shift');
+    } else if (/^NUMPAD([0-9])$/i.test(p)) {
+      if (mainKey) return null;
+      mainKey = `num${p.slice(-1)}`;
+    } else if (/^F([1-9]|1[0-2])$/i.test(p)) {
+      if (mainKey) return null;
+      mainKey = u;
+    } else if (/^[A-Z0-9]$/.test(u)) {
+      if (mainKey) return null;
+      mainKey = u;
+    } else {
+      return null;
+    }
+  }
+
+  if (!mainKey) return null;
+  // Require at least Ctrl or Alt so normal typing keys are never hijacked OS-wide
+  if (!modifiers.has('CommandOrControl') && !modifiers.has('Alt')) return null;
+
+  const orderedMods = ['CommandOrControl', 'Alt', 'Shift'].filter((m) => modifiers.has(m));
+  const acc = [...orderedMods, mainKey].join('+');
+  if (RESERVED_ACCELERATORS.has(acc)) return null;
+  return acc;
 }
 
 class ElectronHotkeyBridge {
@@ -70,7 +114,8 @@ class ElectronHotkeyBridge {
     }
 
     for (const pad of pads) {
-      if (!pad.hotkey) continue;
+      if (this.count >= MAX_GLOBAL_SHORTCUTS) break;
+      if (!pad || typeof pad.hotkey !== 'string' || !pad.hotkey) continue;
       const acc = toElectronAccelerator(pad.hotkey);
       if (!acc) continue;
       try {
@@ -138,7 +183,17 @@ function createTray() {
   });
 }
 
+function isAllowedOrigin(targetUrl, allowedOrigin) {
+  try {
+    return new URL(targetUrl).origin === allowedOrigin;
+  } catch {
+    return false;
+  }
+}
+
 function createWindow(url) {
+  const allowedOrigin = new URL(url).origin;
+
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 840,
@@ -151,14 +206,36 @@ function createWindow(url) {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: false // Keep Web Audio 8D smooth even when minimized behind fullscreen games!
     }
   });
 
   mainWindow.setMenuBarVisibility(false);
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) {
-      shell.openExternal(url);
+
+  // Lock navigation strictly to our local VoxPad origin (prevents drag-drop or script navigation escapes)
+  mainWindow.webContents.on('will-navigate', (event, navUrl) => {
+    if (!isAllowedOrigin(navUrl, allowedOrigin)) {
+      event.preventDefault();
+    }
+  });
+  mainWindow.webContents.on('will-redirect', (event, navUrl) => {
+    if (!isAllowedOrigin(navUrl, allowedOrigin)) {
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    if (!isAllowedOrigin(mainWindow.webContents.getURL(), allowedOrigin)) {
+      return { action: 'deny' };
+    }
+    try {
+      const parsed = new URL(targetUrl);
+      if (parsed.protocol === 'https:' && ALLOWED_EXTERNAL_HOSTS.has(parsed.hostname.toLowerCase())) {
+        shell.openExternal(parsed.toString()).catch(() => {});
+      }
+    } catch {
+      // Ignore malformed URLs
     }
     return { action: 'deny' };
   });
@@ -182,18 +259,9 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
-  // Automatically allow microphone access for our local VoxPad server
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    if (permission === 'media' || permission === 'audioCapture' || permission === 'speaker-selection') {
-      callback(true);
-    } else {
-      callback(false);
-    }
-  });
-
   const userDataDir = path.join(app.getPath('userData'), 'voxpad-data');
   serverHandle = await startVoxPadServer({
-    port: 3480,
+    port: 0,
     dataDir: userDataDir,
     externalHotkeyProvider: hotkeyBridge,
     pickFolder: async () => {
@@ -204,6 +272,37 @@ app.whenReady().then(async () => {
       if (res.canceled || !res.filePaths?.length) return '';
       return res.filePaths[0];
     }
+  });
+
+  const allowedOrigin = new URL(serverHandle.url).origin;
+
+  // Allow audio-only microphone/speaker access strictly for our local VoxPad origin (never webcam/video)
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const reqUrl = details?.requestingUrl || webContents?.getURL?.() || '';
+    if (!isAllowedOrigin(reqUrl, allowedOrigin)) {
+      callback(false);
+      return;
+    }
+    if (permission === 'audioCapture' || permission === 'speaker-selection') {
+      callback(true);
+      return;
+    }
+    if (permission === 'media') {
+      const types = Array.isArray(details?.mediaTypes) ? details.mediaTypes : [];
+      const audioOnly = types.length > 0 && types.every((t) => t === 'audio');
+      callback(audioOnly);
+      return;
+    }
+    callback(false);
+  });
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => {
+    if (!isAllowedOrigin(requestingOrigin, allowedOrigin)) return false;
+    if (permission === 'audioCapture' || permission === 'speaker-selection') return true;
+    if (permission === 'media') {
+      return details?.mediaType === 'audio';
+    }
+    return false;
   });
 
   hotkeyBridge.onTrigger = (event) => {

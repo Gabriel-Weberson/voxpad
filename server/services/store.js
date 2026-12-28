@@ -85,18 +85,40 @@ export function addPad(pad) {
   return pad;
 }
 
+const ALLOWED_SPATIAL_MODES = new Set(['normal', 'orbit', 'pingpong', 'left', 'right', 'door']);
+
 export function updatePad(id, patch) {
   const lib = loadLibrary();
   const idx = lib.pads.findIndex((p) => p.id === id);
   if (idx === -1) return null;
 
-  const allowedFields = ['name', 'category', 'color', 'hotkey', 'volume', 'spatialMode'];
+  const p = patch && typeof patch === 'object' ? patch : {};
   const current = { ...lib.pads[idx] };
-  for (const key of allowedFields) {
-    if (patch[key] !== undefined) {
-      current[key] = patch[key];
+
+  if (typeof p.name === 'string') {
+    const clean = p.name.trim().slice(0, 48);
+    if (clean) current.name = clean;
+  }
+  if (typeof p.category === 'string') {
+    const clean = p.category.trim().slice(0, 24);
+    if (clean) current.category = clean;
+  }
+  if (typeof p.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(p.color.trim())) {
+    current.color = p.color.trim();
+  }
+  if (typeof p.hotkey === 'string') {
+    current.hotkey = p.hotkey.trim().slice(0, 32);
+  }
+  if (p.volume !== undefined) {
+    const num = Number(p.volume);
+    if (Number.isFinite(num)) {
+      current.volume = Math.max(0.05, Math.min(2.0, num));
     }
   }
+  if (typeof p.spatialMode === 'string' && ALLOWED_SPATIAL_MODES.has(p.spatialMode)) {
+    current.spatialMode = p.spatialMode;
+  }
+
   lib.pads[idx] = current;
   saveLibrary(lib);
   return current;

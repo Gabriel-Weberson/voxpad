@@ -3,6 +3,26 @@ import { SpatialRadar } from './radar-canvas.js';
 import { AudioTrimmer } from './audio-trimmer.js';
 
 const STORAGE_KEY = 'voxpad.prefs.v3';
+const VOXPAD_SESSION_TOKEN =
+  document.querySelector('meta[name="voxpad-token"]')?.getAttribute('content') || '';
+
+// Automatically attach the per-launch session token to same-origin /api and /media requests
+const _nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init = {}) => {
+  const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url || '';
+  if (VOXPAD_SESSION_TOKEN && (rawUrl.startsWith('/api/') || rawUrl.startsWith('/media/'))) {
+    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+    if (!headers.has('X-VoxPad-Token')) {
+      headers.set('X-VoxPad-Token', VOXPAD_SESSION_TOKEN);
+    }
+    return _nativeFetch(input, { ...init, headers });
+  }
+  return _nativeFetch(input, init);
+};
+
+// Prevent unintended browser/Electron navigation when dragging files or URLs outside drop zones
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 const SPATIAL_LABELS = {
   normal: 'Normal',
@@ -467,17 +487,18 @@ function renderRvcUI() {
     for (const slot of info.slots) {
       const card = document.createElement('button');
       card.type = 'button';
-      const isSelected = slot.slotIndex === info.modelSlotIndex;
+      const safeSlotIndex = Number.isInteger(Number(slot.slotIndex)) ? Number(slot.slotIndex) : 0;
+      const isSelected = safeSlotIndex === info.modelSlotIndex;
       card.className = `model-card ${isSelected ? 'active' : ''}`;
       card.innerHTML = `
         <div class="model-card-top">
-          <span class="state-badge ${isSelected ? 'state-ok' : 'state-neutral'}">${isSelected ? 'ATIVA' : `Slot ${slot.slotIndex}`}</span>
+          <span class="state-badge ${isSelected ? 'state-ok' : 'state-neutral'}">${isSelected ? 'ATIVA' : `Slot ${escapeHtml(String(safeSlotIndex))}`}</span>
           <span>👩</span>
         </div>
         <div class="model-name">${escapeHtml(slot.name || slot.modelFile.replace(/\.pth$/i, ''))}</div>
         <div class="model-sub">${escapeHtml(slot.voiceChangerType || 'RVC')}</div>
       `;
-      card.addEventListener('click', () => selectRvcModelSlot(slot.slotIndex, slot.name));
+      card.addEventListener('click', () => selectRvcModelSlot(safeSlotIndex, slot.name));
       el.rvcModelsGrid.appendChild(card);
     }
   }
@@ -904,7 +925,8 @@ function renderPads() {
   for (const pad of filtered) {
     const card = document.createElement('div');
     card.className = 'pad-card';
-    card.style.setProperty('--pad-color', pad.color || '#8b5cf6');
+    const safeColor = typeof pad.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(pad.color) ? pad.color : '#8b5cf6';
+    card.style.setProperty('--pad-color', safeColor);
     card.dataset.padId = pad.id;
 
     const spatialLabel = SPATIAL_LABELS[pad.spatialMode] || 'Normal';
@@ -947,7 +969,7 @@ function renderPads() {
 }
 
 function shortHotkey(hk) {
-  return hk.replace('Ctrl+Alt+', 'C+A+').replace('Numpad', 'Num');
+  return String(hk || '').replace('Ctrl+Alt+', 'C+A+').replace('Numpad', 'Num');
 }
 
 function escapeHtml(str) {
@@ -1177,7 +1199,8 @@ function closeEditModal() {
 
 // SSE Global Hotkeys
 function connectEventStream() {
-  const es = new EventSource('/api/events');
+  const qs = VOXPAD_SESSION_TOKEN ? `?token=${encodeURIComponent(VOXPAD_SESSION_TOKEN)}` : '';
+  const es = new EventSource(`/api/events${qs}`);
   es.addEventListener('connected', (ev) => syncHotkeysUI(JSON.parse(ev.data || '{}').hotkeys));
   es.addEventListener('hotkey-status', (ev) => syncHotkeysUI(JSON.parse(ev.data || '{}')));
   es.addEventListener('hotkey', (ev) => {

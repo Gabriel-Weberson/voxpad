@@ -1,5 +1,10 @@
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+
+const SYSTEM_ROOT = process.env.SystemRoot || 'C:\\Windows';
+const POWERSHELL_EXE = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const MAX_WIN32_HOTKEYS = 40;
 
 /**
  * Anti-Cheat Safe Global Hotkey Bridge for Windows.
@@ -8,7 +13,7 @@ import { EventEmitter } from 'node:events';
  * used by standard desktop overlay/streaming tools. It NEVER installs a low-level keyboard hook
  * (WH_KEYBOARD_LL), never injects synthetic input and never reads process memory.
  */
-const VK_MAP = {
+const VK_MAP = Object.assign(Object.create(null), {
   Numpad0: 0x60,
   Numpad1: 0x61,
   Numpad2: 0x62,
@@ -41,29 +46,63 @@ const VK_MAP = {
   '7': 0x37,
   '8': 0x38,
   '9': 0x39
-};
+});
 
 const MOD_ALT = 0x0001;
 const MOD_CONTROL = 0x0002;
 const MOD_SHIFT = 0x0004;
 const MOD_NOREPEAT = 0x4000;
 
+const RESERVED_COMBOS = new Set([
+  `${MOD_ALT}|${VK_MAP.F4}`,
+  `${MOD_CONTROL}|${'A'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'C'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'V'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'X'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'Z'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'Y'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'S'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'W'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'Q'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'F'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'P'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'R'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'T'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'N'.charCodeAt(0)}`,
+  `${MOD_CONTROL}|${'L'.charCodeAt(0)}`
+]);
+
 export function parseHotkey(combo) {
-  if (!combo || typeof combo !== 'string') return null;
+  if (!combo || typeof combo !== 'string' || combo.length > 32) return null;
   const parts = combo.split('+').map((p) => p.trim()).filter(Boolean);
   let mods = MOD_NOREPEAT;
   let vk = null;
 
   for (const part of parts) {
     const upper = part.toUpperCase();
-    if (upper === 'CTRL' || upper === 'CONTROL') mods |= MOD_CONTROL;
-    else if (upper === 'ALT') mods |= MOD_ALT;
-    else if (upper === 'SHIFT') mods |= MOD_SHIFT;
-    else if (VK_MAP[part] !== undefined) vk = VK_MAP[part];
-    else if (upper.length === 1 && upper >= 'A' && upper <= 'Z') vk = upper.charCodeAt(0);
+    if (upper === 'CTRL' || upper === 'CONTROL') {
+      mods |= MOD_CONTROL;
+    } else if (upper === 'ALT') {
+      mods |= MOD_ALT;
+    } else if (upper === 'SHIFT') {
+      mods |= MOD_SHIFT;
+    } else if (Object.hasOwn(VK_MAP, part)) {
+      if (vk !== null) return null;
+      vk = VK_MAP[part];
+    } else if (upper.length === 1 && upper >= 'A' && upper <= 'Z') {
+      if (vk !== null) return null;
+      vk = upper.charCodeAt(0);
+    } else {
+      return null;
+    }
   }
 
-  if (!vk) return null;
+  if (!Number.isInteger(vk) || vk <= 0) return null;
+  // Require at least Ctrl or Alt so bare typing keys are never hijacked OS-wide
+  const userMods = mods & ~MOD_NOREPEAT;
+  if ((userMods & (MOD_CONTROL | MOD_ALT)) === 0) return null;
+  if (RESERVED_COMBOS.has(`${userMods}|${vk}`)) return null;
+
   return { mods, vk };
 }
 
@@ -93,10 +132,11 @@ export class GlobalHotkeyManager extends EventEmitter {
     this.bindings.set(id, { type: 'stop-all', hotkey: 'Ctrl+Alt+Numpad0' });
     id++;
 
-    for (const pad of pads) {
-      if (!pad.hotkey) continue;
+    for (const pad of Array.isArray(pads) ? pads : []) {
+      if (specs.length >= MAX_WIN32_HOTKEYS) break;
+      if (!pad || typeof pad.hotkey !== 'string' || !pad.hotkey) continue;
       const parsed = parseHotkey(pad.hotkey);
-      if (!parsed) continue;
+      if (!parsed || !Number.isInteger(parsed.mods) || !Number.isInteger(parsed.vk)) continue;
       specs.push(`${id}|${parsed.mods}|${parsed.vk}`);
       this.bindings.set(id, { type: 'pad', padId: pad.id, hotkey: pad.hotkey });
       id++;
@@ -157,20 +197,22 @@ while ([VoxHotkeyNative]::GetMessage([ref]$msg, [IntPtr]::Zero, 0, 0) -gt 0) {
 `;
 
     try {
-      this.proc = spawn(
-        'powershell.exe',
+      const child = spawn(
+        POWERSHELL_EXE,
         ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
-        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }
+        { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, cwd: SYSTEM_ROOT }
       );
+      this.proc = child;
 
-      this.proc.stdout.setEncoding('utf-8');
-      this.proc.stdout.on('data', (chunk) => {
+      child.stdout.setEncoding('utf-8');
+      child.stdout.on('data', (chunk) => {
+        if (this.proc !== child) return;
         for (const rawLine of chunk.split(/\r?\n/)) {
           const line = rawLine.trim();
           if (line.startsWith('READY:')) {
             this.active = true;
             this.lastError = null;
-          } else if (line.startsWith('HIT:')) {
+          } else if (line.startsWith('HIT:') && this.active) {
             const hitId = Number(line.slice(4));
             const target = this.bindings.get(hitId);
             if (target) this.emit('hotkey', target);
@@ -178,12 +220,14 @@ while ([VoxHotkeyNative]::GetMessage([ref]$msg, [IntPtr]::Zero, 0, 0) -gt 0) {
         }
       });
 
-      this.proc.stderr.setEncoding('utf-8');
-      this.proc.stderr.on('data', (err) => {
+      child.stderr.setEncoding('utf-8');
+      child.stderr.on('data', (err) => {
+        if (this.proc !== child) return;
         if (err.trim()) this.lastError = err.trim();
       });
 
-      this.proc.on('exit', () => {
+      child.on('exit', () => {
+        if (this.proc !== child) return;
         this.active = false;
         this.proc = null;
       });
@@ -194,15 +238,20 @@ while ([VoxHotkeyNative]::GetMessage([ref]$msg, [IntPtr]::Zero, 0, 0) -gt 0) {
   }
 
   stop() {
-    if (this.proc) {
+    const oldProc = this.proc;
+    this.proc = null;
+    this.active = false;
+    this.bindings.clear();
+    if (oldProc) {
+      oldProc.stdout?.removeAllListeners();
+      oldProc.stderr?.removeAllListeners();
+      oldProc.removeAllListeners();
       try {
-        this.proc.kill();
+        oldProc.kill();
       } catch {
         // Ignore
       }
-      this.proc = null;
     }
-    this.active = false;
   }
 
   getStatus() {

@@ -36,9 +36,23 @@ const storage = multer.diskStorage({
   }
 });
 
+const ALLOWED_SPATIAL_MODES = new Set(['normal', 'orbit', 'pingpong', 'left', 'right', 'door']);
+
+function safeString(val) {
+  return typeof val === 'string' ? val : '';
+}
+
 const upload = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024 },
+  limits: {
+    fileSize: 25 * 1024 * 1024,
+    files: 1,
+    fields: 10,
+    parts: 12,
+    fieldSize: 4096,
+    fieldNestingDepth: 0,
+    fieldArrayIndexLimit: 0
+  },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXTENSIONS.has(ext) || file.mimetype.startsWith('audio/')) {
@@ -62,33 +76,47 @@ export function createSoundsRouter({ onPadsChanged }) {
       return res.status(400).json({ error: 'Nenhum arquivo de áudio enviado.' });
     }
 
-    const decodedFileName = decodeOriginalName(req.file.originalname);
-    const baseName = path.basename(decodedFileName, path.extname(decodedFileName));
-    const name = (req.body.name || baseName).trim().slice(0, 48) || 'Novo Som';
-    const category = (req.body.category || 'Custom').trim().slice(0, 24) || 'Custom';
-    const color = /^#[0-9a-fA-F]{6}$/.test(req.body.color || '') ? req.body.color : '#8b5cf6';
-    const hotkey = (req.body.hotkey || '').trim().slice(0, 32);
-    const spatialMode = ['normal', 'orbit', 'pingpong', 'left', 'right', 'door'].includes(req.body.spatialMode)
-      ? req.body.spatialMode
-      : 'normal';
-    const volume = Math.max(0.05, Math.min(2.0, Number(req.body.volume) || 1.0));
+    try {
+      const decodedFileName = decodeOriginalName(req.file.originalname);
+      const baseName = path.basename(decodedFileName, path.extname(decodedFileName));
+      const rawName = safeString(req.body?.name).trim();
+      const rawCategory = safeString(req.body?.category).trim();
+      const rawColor = safeString(req.body?.color).trim();
+      const rawHotkey = safeString(req.body?.hotkey).trim();
+      const rawSpatial = safeString(req.body?.spatialMode).trim();
+      const rawVolume = typeof req.body?.volume === 'string' || typeof req.body?.volume === 'number'
+        ? Number(req.body.volume)
+        : 1.0;
 
-    const pad = addPad({
-      id: `pad-${crypto.randomBytes(5).toString('hex')}`,
-      name,
-      category,
-      filename: req.file.filename,
-      url: `/media/sounds/${req.file.filename}`,
-      isPreset: false,
-      color,
-      hotkey,
-      volume,
-      spatialMode,
-      createdAt: new Date().toISOString()
-    });
+      const name = (rawName || baseName).trim().slice(0, 48) || 'Novo Som';
+      const category = (rawCategory || 'Custom').slice(0, 24) || 'Custom';
+      const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '#8b5cf6';
+      const hotkey = rawHotkey.slice(0, 32);
+      const spatialMode = ALLOWED_SPATIAL_MODES.has(rawSpatial) ? rawSpatial : 'normal';
+      const volume = Number.isFinite(rawVolume) ? Math.max(0.05, Math.min(2.0, rawVolume)) : 1.0;
 
-    onPadsChanged?.();
-    res.status(201).json(pad);
+      const pad = addPad({
+        id: `pad-${crypto.randomBytes(5).toString('hex')}`,
+        name,
+        category,
+        filename: req.file.filename,
+        url: `/media/sounds/${req.file.filename}`,
+        isPreset: false,
+        color,
+        hotkey,
+        volume,
+        spatialMode,
+        createdAt: new Date().toISOString()
+      });
+
+      onPadsChanged?.();
+      res.status(201).json(pad);
+    } catch (err) {
+      if (req.file?.path) {
+        fs.rmSync(req.file.path, { force: true });
+      }
+      res.status(400).json({ error: err?.message || 'Falha ao salvar arquivo de áudio.' });
+    }
   });
 
   router.patch('/:id', (req, res) => {
