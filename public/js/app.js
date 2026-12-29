@@ -2789,6 +2789,9 @@ async function boot() {
   const h = await fetch('/api/health').then((r) => r.json()).catch(() => null);
   if (h) {
     state.canPickFolder = Boolean(h.canPickFolder);
+    if (h.version && el.sysUpdateBadge && !pendingUpdateInfo) {
+      el.sysUpdateBadge.textContent = `v${h.version}`;
+    }
     if (h.hotkeys) syncHotkeysUI(h.hotkeys);
   }
 

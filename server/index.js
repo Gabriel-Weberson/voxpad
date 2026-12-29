@@ -18,6 +18,14 @@ import { launchOfficialVbCableInstaller } from './services/vbcable-installer.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
 const INDEX_HTML_PATH = path.join(PUBLIC_DIR, 'index.html');
+const PACKAGE_JSON_PATH = path.resolve(__dirname, '../package.json');
+const APP_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(PACKAGE_JSON_PATH, 'utf-8')).version || '3.1.0';
+  } catch {
+    return '3.1.0';
+  }
+})();
 const SYSTEM_ROOT = process.env.SystemRoot || 'C:\\Windows';
 
 const CSP_HEADER = [
@@ -194,7 +202,7 @@ export async function startVoxPadServer({
     res.json({
       ok: true,
       app: 'VoxPad',
-      version: '3.0.0',
+      version: APP_VERSION,
       mode: externalHotkeyProvider ? 'desktop-electron' : 'web-local',
       canPickFolder: typeof pickFolder === 'function',
       hotkeys: getHotkeyStatus()
@@ -437,7 +445,7 @@ if (isDirectRun) {
   const shouldOpenBrowser = process.argv.includes('--open');
   startVoxPadServer().then(({ url, stop }) => {
     console.log(`\n================================================`);
-    console.log(`  VoxPad 3.0 rodando em: ${url}`);
+    console.log(`  VoxPad v${APP_VERSION} rodando em: ${url}`);
     console.log(`  Pressione Ctrl+C para encerrar.`);
     console.log(`================================================\n`);
 

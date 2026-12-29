@@ -2,6 +2,19 @@
 
 Todas as mudanças relevantes do **VoxPad** são documentadas neste arquivo seguindo o padrão [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [3.1.0] - 2026-12-29
+
+### Adicionado
+* **Verificador e Atualizador Automático (GitHub):** botão `🔄 Verificar Atualizações` em `☰ → ⚙️ Sistema` que compara com a versão mais atual no GitHub (com fallback livre de rate limit via CDN/redirect) e transforma o botão em `⬇ Atualizar Agora` para baixar e aplicar a nova versão automaticamente.
+* **Saída Dedicada de Voz de Teste no TTS:** novo seletor explícito *Saída de Voz de Teste (só no seu fone)* e botões separados **`🎧 Ouvir Teste`** (nunca vaza na call) e **`📢 Falar na Call`**.
+* **Diagnóstico do PC & Onboarding Guiado de Voz IA:** detecção automática de GPU (recomendando CUDA vs. DirectML), RAM, presença do Visual C++ Redistributable (x64) e passo a passo de 3 etapas na aba de Voz IA com link oficial de download.
+* **Suíte de Testes & CI/CD:** 13 testes automatizados via `node:test` (`npm test`), verificação de sintaxe (`npm run lint:syntax`) e workflows GitHub Actions (`ci.yml` e `release.yml`).
+
+### Segurança
+* Token criptográfico por execução (`X-VoxPad-Token`) com comparação `timingSafeEqual` em todas as rotas `/api` e `/media`, cabeçalhos CSP/`X-Frame-Options: DENY`/`nosniff` e bloqueio de DNS rebinding (`Host`) e CSRF (`Origin`/`Sec-Fetch-Site`).
+* Electron endurecido com `sandbox: true`, porta efêmera (`port: 0`) com persistência server-side de preferências (`uiPrefs`), bloqueio de navegação externa e permissões restritas exclusivamente a áudio.
+* Validação de assinatura Authenticode e proteção anti Zip-Slip no instalador 1-clique do VB-Cable; rejeição de caminhos UNC/rede no RVC Bridge, passagem de parâmetros PowerShell via variáveis de ambiente e allowlist de configurações e atalhos globais.
+
 ## [3.0.0] - 2026-12-27
 
 ### Adicionado

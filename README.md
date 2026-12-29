@@ -1,6 +1,6 @@
-# VoxPad v3.0 — Soundpad Desktop 8D & Voz IA em Tempo Real
+# VoxPad v3.1 — Soundpad Desktop 8D & Voz IA em Tempo Real
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-3.0.0-8b5cf6?style=flat-square)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-3.1.0-8b5cf6?style=flat-square)
 ![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%20%2F%2011%20(x64)-0ea5e9?style=flat-square)
 ![Electron](https://img.shields.io/badge/Electron-35-47848f?style=flat-square&logo=electron&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)
@@ -47,8 +47,8 @@ Aplicativo desktop para Windows (**Electron + Node.js + Web Audio API**) que re�
 ### ⌨️ Atalhos Globais, TTS & Sistema (`☰`)
 * **Gravador de atalhos:** basta clicar no campo e pressionar a tecla ou combinação desejada — funciona mesmo com jogos em tela cheia.
 * **Atalhos globais customizáveis** para cada som e para ações de controle (**Parar Tudo**, **Ligar/Desligar Voz IA** e **Ligar/Desligar Mic Normal**).
-* **💬 Texto → Voz (TTS):** 6 vozes neurais HD PT-BR gratuitas com escolha de **nome do botão** e **categoria** para salvar frases direto no Soundpad.
-* **⚙️ Sistema & Backup:** *Iniciar com o Windows*, *Iniciar minimizado na bandeja*, *Minimizar para a bandeja ao fechar no X*, *Abrir Pasta de Dados* e **Exportar / Importar Backup (`.json`)**.
+* **💬 Texto → Voz (TTS):** 6 vozes neurais HD PT-BR gratuitas com **saída dedicada de voz de teste** (*Ouvir Teste* só no seu fone vs. *Falar na Call*) e escolha de **nome do botão** e **categoria** para salvar frases direto no Soundpad.
+* **⚙️ Sistema, Diagnóstico, Segurança & Atualizações:** *Diagnóstico automático do PC* (GPU/CUDA vs. DirectML e Visual C++), **verificador e atualizador automático pelo GitHub**, *Iniciar com o Windows*, *Iniciar minimizado na bandeja*, *Minimizar ao fechar no X*, *Abrir Pasta de Dados*, **Backup/Restore (`.json`)** e endurecimento completo de segurança (token criptográfico por sessão, CSP, sandbox Electron, verificação Authenticode + anti Zip-Slip no VB-Cable).
 
 ---
 
@@ -98,7 +98,7 @@ Para manter o VoxPad leve, legalmente regular e compatível com qualquer placa d
 ## Passo a Passo de Instalação e Uso
 
 ### Passo 1 — Abrir o VoxPad
-* **Via executável portátil (mais fácil):** baixe `VoxPad-3.0.0-Portable.exe` na aba **Releases** e execute diretamente (não precisa instalar Node.js).
+* **Via executável portátil (mais fácil):** baixe `VoxPad-3.1.0-Portable.exe` na aba **Releases** e execute diretamente (não precisa instalar Node.js).
 * **Via código-fonte (desenvolvedores):** instale o [Node.js 18+ LTS](https://nodejs.org/) e execute:
   ```bash
   git clone https://github.com/Gabriel-Weberson/voxpad.git
@@ -205,7 +205,7 @@ npm install          # Instala dependências
 npm start            # Inicia o aplicativo desktop (Electron)
 npm run start:web    # Inicia apenas o servidor web local (http://localhost:3480)
 npm run dev          # Modo desenvolvimento do servidor com auto-reload
-npm run build:win    # Gera o executável portátil em dist/VoxPad-3.0.0-Portable.exe
+npm run build:win    # Gera o executável portátil em dist/VoxPad-3.1.0-Portable.exe
 ```
 
 Consulte o histórico detalhado de mudanças em [CHANGELOG.md](./CHANGELOG.md).

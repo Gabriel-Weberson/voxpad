@@ -14,8 +14,8 @@ if exist "node_modules\electron\dist\electron.exe" (
     exit /b 0
 )
 
-if exist "dist\VoxPad-3.0.0-Portable.exe" (
-    start "" "dist\VoxPad-3.0.0-Portable.exe"
+for %%F in ("dist\VoxPad-*-Portable.exe") do (
+    start "" "%%~fF"
     exit /b 0
 )
 
