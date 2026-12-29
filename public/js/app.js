@@ -1,6 +1,7 @@
 import { VoxAudioEngine } from './audio-engine.js';
 import { SpatialRadar } from './radar-canvas.js';
 import { AudioTrimmer } from './audio-trimmer.js';
+import { logConsoleSignature } from './console-signature.js';
 
 const STORAGE_KEY = 'voxpad.prefs.v3';
 const VOXPAD_SESSION_TOKEN =
@@ -2754,6 +2755,10 @@ el.btnDeletePad.addEventListener('click', async () => {
 
 // Boot
 async function boot() {
+  logConsoleSignature();
+  const yearEl = document.getElementById('brandYear');
+  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+
   await Promise.all([loadLibrary(), loadVoices(), loadSystemInfo(), loadSystemDiagnostics()]);
 
   // Hydrate preferences from server-side library.json so ephemeral Electron ports never lose user choices

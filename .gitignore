@@ -1,6 +1,7 @@
 # Dependencies & Electron builds
 node_modules/
 dist/
+inpi-release/
 
 # User runtime data (uploaded sounds, generated TTS clips, local preferences)
 data/sounds/*

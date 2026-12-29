@@ -936,6 +936,34 @@ body {
 .cable-warning p { font-size: 0.73rem; color: #fde68a; }
 .cable-warning a { text-decoration: none; }
 
+/* Subtle Brand Footer (Arqué Tech Solutions) */
+.brand-footer {
+  margin-top: auto;
+  padding: 6px 4px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  opacity: 0.78;
+}
+.brand-footer-dot {
+  color: var(--border-bright);
+}
+.brand-footer-credit {
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+.brand-footer-credit strong {
+  color: #c9a45a;
+  font-weight: 600;
+}
+.brand-footer-credit:hover {
+  color: var(--text);
+}
+
 /* Bottom Control Dock */
 .control-dock {
   position: fixed;
