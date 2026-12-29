@@ -4,18 +4,52 @@ import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
 
-const upload = multer({
-  dest: path.join(os.tmpdir(), 'voxpad-rvc-uploads'),
-  limits: { fileSize: 220 * 1024 * 1024 } // Up to 220MB for .pth/.index
-});
-
 function decodeName(raw) {
   try {
     return Buffer.from(raw || '', 'latin1').toString('utf8');
   } catch {
-    return raw || 'model.pth';
+    return raw || '';
   }
 }
+
+function sanitizeModelFilename(raw, expectedExt) {
+  const decoded = decodeName(raw);
+  // Strip any directory separators and Windows drive prefixes (e.g. C:foo)
+  const base = path.basename(decoded.replace(/\\/g, '/')).replace(/^[A-Za-z]:/, '');
+  const ext = path.extname(base).toLowerCase();
+  if (ext !== expectedExt) {
+    throw new Error(`Extensão inválida para upload RVC. Esperado ${expectedExt}.`);
+  }
+  const stem = path
+    .basename(base, ext)
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .replace(/^\.+/, '')
+    .slice(0, 80);
+  return `${stem || 'model'}${expectedExt}`;
+}
+
+const upload = multer({
+  dest: path.join(os.tmpdir(), 'voxpad-rvc-uploads'),
+  limits: {
+    fileSize: 220 * 1024 * 1024, // Up to 220MB for .pth/.index
+    files: 2,
+    fields: 0,
+    parts: 2,
+    fieldSize: 0,
+    fieldNestingDepth: 0,
+    fieldArrayIndexLimit: 0
+  },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(decodeName(file.originalname)).toLowerCase();
+    if (file.fieldname === 'pth' && ext === '.pth') {
+      cb(null, true);
+    } else if (file.fieldname === 'index' && ext === '.index') {
+      cb(null, true);
+    } else {
+      cb(new Error('Arquivo inválido. Envie apenas .pth (modelo) ou .index.'));
+    }
+  }
+});
 
 export function createRvcRouter({ rvcBridge, pickFolder }) {
   const router = Router();
@@ -27,12 +61,15 @@ export function createRvcRouter({ rvcBridge, pickFolder }) {
 
   router.post('/pick-folder', async (req, res) => {
     try {
-      let chosenPath = req.body?.path || '';
-      if (!chosenPath && typeof pickFolder === 'function') {
+      let chosenPath = '';
+      if (typeof pickFolder === 'function') {
+        // In Electron mode, ALWAYS use the native OS folder dialog; never accept req.body.path
         chosenPath = await pickFolder();
         if (!chosenPath) {
           return res.json({ cancelled: true, status: await rvcBridge.getStatus() });
         }
+      } else if (typeof req.body?.path === 'string') {
+        chosenPath = req.body.path.trim();
       }
       if (!chosenPath) {
         return res.status(400).json({ error: 'Informe o caminho da pasta onde está o MMVCServerSIO.exe.' });
@@ -80,11 +117,13 @@ export function createRvcRouter({ rvcBridge, pickFolder }) {
         if (!pthFile) {
           return res.status(400).json({ error: 'Selecione um arquivo .pth de modelo de voz.' });
         }
+        const safePthName = sanitizeModelFilename(pthFile.originalname, '.pth');
+        const safeIdxName = idxFile ? sanitizeModelFilename(idxFile.originalname, '.index') : null;
         const status = await rvcBridge.uploadModel({
           pthPath: pthFile.path,
-          pthOriginalName: decodeName(pthFile.originalname),
+          pthOriginalName: safePthName,
           indexPath: idxFile?.path || null,
-          indexOriginalName: idxFile ? decodeName(idxFile.originalname) : null
+          indexOriginalName: safeIdxName
         });
         res.status(201).json(status);
       } catch (err) {

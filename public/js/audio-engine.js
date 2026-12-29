@@ -617,7 +617,8 @@ export class VoxAudioEngine {
     source.buffer = audioBuffer;
 
     const gainNode = ctx.createGain();
-    gainNode.gain.value = volume;
+    const numVol = Number(volume);
+    gainNode.gain.value = Number.isFinite(numVol) ? Math.max(0.05, Math.min(2.0, numVol)) : 1.0;
 
     // True dry bypass for Normal (Original) mode: ZERO HRTF, ZERO lowpass, ZERO reverb!
     const bypassGain = ctx.createGain();

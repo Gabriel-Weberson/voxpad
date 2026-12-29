@@ -5,20 +5,76 @@ import { spawn, spawnSync } from 'node:child_process';
 import { loadLibrary, updateSettings } from './store.js';
 
 const DEFAULT_RVC_URL = 'http://127.0.0.1:18888';
+const SYSTEM_ROOT = process.env.SystemRoot || 'C:\\Windows';
+const POWERSHELL_EXE = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const TASKKILL_EXE = path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe');
 const RVC_STDOUT_LOG = path.join(os.tmpdir(), 'voxpad-rvc-stdout.log');
 const RVC_STDERR_LOG = path.join(os.tmpdir(), 'voxpad-rvc-stderr.log');
 const RVC_PID_FILE = path.join(os.tmpdir(), 'voxpad-rvc.pid');
 
+const ALLOWED_RVC_SETTINGS = new Set([
+  'serverAudioStated',
+  'enableServerAudio',
+  'passThrough',
+  'modelSlotIndex',
+  'tran',
+  'dstId',
+  'f0Detector',
+  'serverReadChunkSize',
+  'extraConvertSize',
+  'indexRatio',
+  'gpu',
+  'serverInputDeviceId',
+  'serverOutputDeviceId',
+  'serverMonitorDeviceId',
+  'serverInputAudioGain',
+  'serverOutputAudioGain',
+  'serverMonitorAudioGain',
+  'silentThreshold',
+  'crossFadeOverlapSize',
+  'inputSampleRate',
+  'serverAudioSampleRate',
+  'serverInputAudioSampleRate',
+  'serverOutputAudioSampleRate',
+  'serverMonitorAudioSampleRate'
+]);
+
+export function isSafeLocalDrivePath(rawPath) {
+  if (!rawPath || typeof rawPath !== 'string') return false;
+  const trimmed = rawPath.trim();
+  // Reject UNC, network, and Windows device paths before touching the filesystem
+  if (/^(\\\\|\/\/|\\\\\?\\|\\\\\.\\)/.test(trimmed)) return false;
+  const resolved = path.resolve(trimmed);
+  if (process.platform === 'win32') {
+    return /^[A-Za-z]:\\/.test(resolved);
+  }
+  return path.isAbsolute(resolved);
+}
+
+function isLocalRegularFile(filePath) {
+  if (!isSafeLocalDrivePath(filePath)) return false;
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolves the folder containing MMVCServerSIO.exe (checks chosen dir and 1 level deep).
+ * Rejects UNC/network/device paths to prevent SMB credential leaks and remote binary execution.
  */
 export function resolveRvcExecutable(dirPath) {
-  if (!dirPath || typeof dirPath !== 'string') return null;
+  if (!isSafeLocalDrivePath(dirPath)) return null;
   const clean = path.resolve(dirPath.trim());
-  if (!fs.existsSync(clean)) return null;
+  try {
+    if (!fs.statSync(clean).isDirectory()) return null;
+  } catch {
+    return null;
+  }
 
   const directExe = path.join(clean, 'MMVCServerSIO.exe');
-  if (fs.existsSync(directExe)) {
+  if (isLocalRegularFile(directExe)) {
     return { dir: clean, exe: directExe };
   }
 
@@ -29,7 +85,7 @@ export function resolveRvcExecutable(dirPath) {
       if (!ent.isDirectory()) continue;
       const subDir = path.join(clean, ent.name);
       const subExe = path.join(subDir, 'MMVCServerSIO.exe');
-      if (fs.existsSync(subExe)) {
+      if (isLocalRegularFile(subExe)) {
         return { dir: subDir, exe: subExe };
       }
     }
@@ -41,40 +97,10 @@ export function resolveRvcExecutable(dirPath) {
 }
 
 /**
- * Scans common Windows locations for an extracted W-Okada RVC folder.
+ * Automatic scanning of untrusted/shared directories (C:\VoiceChanger, Downloads, etc.)
+ * is intentionally disabled for security. Users must explicitly select the RVC folder.
  */
 export function autoDetectRvcDir() {
-  const home = os.homedir();
-  const candidates = [
-    'C:\\VoiceChanger',
-    'D:\\VoiceChanger',
-    path.join(home, 'VoiceChanger'),
-    path.join(home, 'Desktop'),
-    path.join(home, 'Downloads'),
-    path.join(home, 'Documents')
-  ];
-
-  // Also scan root folders matching MMVCServerSIO* / VoiceChanger* on common Windows drives
-  if (process.platform === 'win32') {
-    for (const drive of ['C:\\', 'D:\\', 'E:\\']) {
-      try {
-        if (!fs.existsSync(drive)) continue;
-        const entries = fs.readdirSync(drive, { withFileTypes: true });
-        for (const ent of entries) {
-          if (ent.isDirectory() && /(mmvc|voice.?changer|w-?okada)/i.test(ent.name)) {
-            candidates.push(path.join(drive, ent.name));
-          }
-        }
-      } catch {
-        // Ignore restricted/unmounted drives
-      }
-    }
-  }
-
-  for (const base of candidates) {
-    const found = resolveRvcExecutable(base);
-    if (found) return found.dir;
-  }
   return '';
 }
 
@@ -232,9 +258,9 @@ export function startNativeClientWindowHider() {
   const encoded = Buffer.from(ps, 'utf16le').toString('base64');
   try {
     return spawn(
-      'powershell.exe',
+      POWERSHELL_EXE,
       ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
-      { windowsHide: true, stdio: 'ignore' }
+      { windowsHide: true, stdio: 'ignore', cwd: SYSTEM_ROOT }
     );
   } catch {
     return null;
@@ -398,8 +424,16 @@ function sanitizeStoredSettings(rvcDir) {
 function killGhostRvcProcesses() {
   if (process.platform !== 'win32') return;
   try {
-    spawnSync('taskkill', ['/IM', 'MMVCServerSIO.exe', '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-    spawnSync('taskkill', ['/IM', 'voice-changer-native-client.exe', '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    spawnSync(TASKKILL_EXE, ['/IM', 'MMVCServerSIO.exe', '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+      cwd: SYSTEM_ROOT
+    });
+    spawnSync(TASKKILL_EXE, ['/IM', 'voice-changer-native-client.exe', '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+      cwd: SYSTEM_ROOT
+    });
   } catch {}
 }
 
@@ -442,6 +476,8 @@ export class RvcBridge {
     this.procPid = null;
     this.hiderProc = null;
     this.starting = false;
+    this.startPromise = null;
+    this.uploading = false;
     this.lastLog = '';
     this.logLines = [];
     this.lastError = null;
@@ -510,14 +546,7 @@ export class RvcBridge {
 
   getConfig() {
     const lib = loadLibrary();
-    let rvcDir = lib.settings.rvcDir || '';
-    if (!rvcDir) {
-      const detected = autoDetectRvcDir();
-      if (detected) {
-        updateSettings({ rvcDir: detected });
-        rvcDir = detected;
-      }
-    }
+    const rvcDir = typeof lib.settings.rvcDir === 'string' ? lib.settings.rvcDir : '';
     const rvcUrl = (lib.settings.rvcUrl || DEFAULT_RVC_URL).replace(/\/$/, '');
     const resolved = resolveRvcExecutable(rvcDir);
     return {
@@ -656,6 +685,16 @@ export class RvcBridge {
   }
 
   async startEngine() {
+    if (this.startPromise) {
+      return this.startPromise;
+    }
+    this.startPromise = this._startEngineInternal().finally(() => {
+      this.startPromise = null;
+    });
+    return this.startPromise;
+  }
+
+  async _startEngineInternal() {
     // Already running externally or internally? Just connect and keep native wrapper hidden!
     const existing = await this.fetchInfo(1500);
     if (existing) {
@@ -671,9 +710,6 @@ export class RvcBridge {
       throw new Error('Pasta do motor RVC não configurada. Clique em "Escolher Pasta do Motor RVC" primeiro.');
     }
 
-    if (this.procPid && this.starting) {
-      return this.getStatus();
-    }
     if (this.procPid && !this.starting) {
       await this.stopEngine();
     }
@@ -698,22 +734,35 @@ export class RvcBridge {
     this._ensureHiderRunning();
     await new Promise((r) => setTimeout(r, 600));
 
-    // Launch via native PowerShell Start-Process -WindowStyle Hidden with stdio:'ignore'
-    // and write PID to a temp file so child processes NEVER inherit a Node stdout pipe handle
-    // (inherited stdout pipes cause spawnSync/exec to deadlock forever on Windows!).
-    const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
-    const argListPs = args.map(psQuote).join(', ');
+    // Launch via static PowerShell script reading JSON from env var (zero string interpolation / quote breakout)
+    // with stdio:'ignore' + PID file so child processes NEVER inherit a Node stdout pipe handle!
     const launchPs = [
-      `$env:PYTHONUNBUFFERED = '1'`,
-      `$p = Start-Process -FilePath ${psQuote(resolved.exe)} -ArgumentList @(${argListPs}) -WorkingDirectory ${psQuote(resolved.dir)} -RedirectStandardOutput ${psQuote(RVC_STDOUT_LOG)} -RedirectStandardError ${psQuote(RVC_STDERR_LOG)} -WindowStyle Hidden -PassThru`,
-      `[System.IO.File]::WriteAllText(${psQuote(RVC_PID_FILE)}, [string]$p.Id)`
+      "$env:PYTHONUNBUFFERED = '1'",
+      '$cfg = $env:VOXPAD_RVC_LAUNCH_JSON | ConvertFrom-Json',
+      '$p = Start-Process -FilePath $cfg.exe -ArgumentList @($cfg.args) -WorkingDirectory $cfg.dir -RedirectStandardOutput $cfg.stdoutLog -RedirectStandardError $cfg.stderrLog -WindowStyle Hidden -PassThru',
+      '[System.IO.File]::WriteAllText($cfg.pidFile, [string]$p.Id)'
     ].join('\r\n');
 
     await new Promise((resolve) => {
       const launcher = spawn(
-        'powershell.exe',
+        POWERSHELL_EXE,
         ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(launchPs, 'utf16le').toString('base64')],
-        { windowsHide: true, stdio: 'ignore' }
+        {
+          windowsHide: true,
+          stdio: 'ignore',
+          cwd: SYSTEM_ROOT,
+          env: {
+            ...process.env,
+            VOXPAD_RVC_LAUNCH_JSON: JSON.stringify({
+              exe: resolved.exe,
+              dir: resolved.dir,
+              args,
+              stdoutLog: RVC_STDOUT_LOG,
+              stderrLog: RVC_STDERR_LOG,
+              pidFile: RVC_PID_FILE
+            })
+          }
+        }
       );
       const timer = setTimeout(() => resolve(), 8000);
       launcher.once('exit', () => { clearTimeout(timer); resolve(); });
@@ -803,7 +852,12 @@ export class RvcBridge {
     if (this.procPid) {
       try {
         if (process.platform === 'win32') {
-          spawnSync('taskkill', ['/PID', String(this.procPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+          // Scope taskkill to MMVCServerSIO.exe so a recycled PID can never kill an unrelated process
+          spawnSync(
+            TASKKILL_EXE,
+            ['/FI', 'IMAGENAME eq MMVCServerSIO.exe', '/PID', String(this.procPid), '/T', '/F'],
+            { windowsHide: true, stdio: 'ignore', cwd: SYSTEM_ROOT }
+          );
         }
       } catch {
         // Ignore
@@ -817,6 +871,9 @@ export class RvcBridge {
   }
 
   async updateSetting(key, val) {
+    if (!ALLOWED_RVC_SETTINGS.has(String(key))) {
+      throw new Error(`Configuração RVC não permitida: "${String(key)}".`);
+    }
     const cfg = this.getConfig();
     let effectiveVal = val;
 
@@ -831,7 +888,8 @@ export class RvcBridge {
     const res = await fetch(`${cfg.rvcUrl}/update_settings`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: form.toString()
+      body: form.toString(),
+      signal: AbortSignal.timeout(10000)
     });
 
     if (!res.ok) {
@@ -1033,53 +1091,80 @@ export class RvcBridge {
    * Uploads a .pth model (and optional .index) into the first empty RVC slot.
    */
   async uploadModel({ pthPath, pthOriginalName, indexPath, indexOriginalName, slotIndex }) {
-    const { rvcUrl } = this.getConfig();
-    const rawInfo = await this.fetchInfo(2500);
-    if (!rawInfo) {
-      throw new Error('Inicie o motor RVC antes de adicionar um novo modelo de voz (.pth).');
+    if (this.uploading) {
+      throw new Error('Já existe um upload de modelo RVC em andamento. Aguarde concluir.');
     }
+    this.uploading = true;
+    try {
+      const { rvcUrl } = this.getConfig();
+      const rawInfo = await this.fetchInfo(2500);
+      if (!rawInfo) {
+        throw new Error('Inicie o motor RVC antes de adicionar um novo modelo de voz (.pth).');
+      }
 
-    // Pick requested slot or first free slot (0..199)
-    let targetSlot = Number.isInteger(slotIndex) ? slotIndex : -1;
-    if (targetSlot < 0) {
-      const slots = Array.isArray(rawInfo.modelSlots) ? rawInfo.modelSlots : [];
-      const empty = slots.find((s) => !s.modelFile);
-      targetSlot = empty ? empty.slotIndex : slots.length;
+      // Pick requested slot or first free slot (0..199)
+      let targetSlot = Number.isInteger(slotIndex) ? slotIndex : -1;
+      if (targetSlot < 0) {
+        const slots = Array.isArray(rawInfo.modelSlots) ? rawInfo.modelSlots : [];
+        const empty = slots.find((s) => !s.modelFile);
+        targetSlot = empty ? Number(empty.slotIndex) : slots.length;
+      }
+
+      const sanitizeName = (name, ext) => {
+        const base = path.basename(String(name || '').replace(/\\/g, '/')).replace(/^[A-Za-z]:/, '');
+        const stem = path
+          .basename(base, path.extname(base))
+          .replace(/[^A-Za-z0-9._-]/g, '_')
+          .replace(/^\.+/, '')
+          .slice(0, 80);
+        return `${stem || 'model'}${ext}`;
+      };
+
+      const uploadSingle = async (filePath, originalName, expectedExt) => {
+        const safeName = sanitizeName(originalName, expectedExt);
+        const blob = await fs.openAsBlob(filePath);
+        const fd = new FormData();
+        fd.append('file', blob, safeName);
+        fd.append('filename', safeName);
+        const res = await fetch(`${rvcUrl}/upload_file`, {
+          method: 'POST',
+          body: fd,
+          signal: AbortSignal.timeout(60000)
+        });
+        if (!res.ok) throw new Error(`Falha ao enviar ${safeName} para o motor RVC.`);
+        return safeName;
+      };
+
+      const uploadedPth = await uploadSingle(pthPath, pthOriginalName, '.pth');
+      const filesPayload = [{ name: uploadedPth, kind: 'rvcModel', dir: '' }];
+
+      if (indexPath && indexOriginalName) {
+        const uploadedIdx = await uploadSingle(indexPath, indexOriginalName, '.index');
+        filesPayload.push({ name: uploadedIdx, kind: 'rvcIndex', dir: '' });
+      }
+
+      const loadForm = new FormData();
+      loadForm.append('voiceChangerType', 'RVC');
+      loadForm.append('slot', String(targetSlot));
+      loadForm.append('isSampleMode', 'false');
+      loadForm.append('sampleId', '');
+      loadForm.append('files', JSON.stringify(filesPayload));
+      loadForm.append('params', JSON.stringify({}));
+
+      const loadRes = await fetch(`${rvcUrl}/load_model`, {
+        method: 'POST',
+        body: loadForm,
+        signal: AbortSignal.timeout(60000)
+      });
+      if (!loadRes.ok) {
+        throw new Error(`Motor RVC não conseguiu carregar o modelo no slot ${targetSlot}.`);
+      }
+
+      await this.updateSetting('modelSlotIndex', targetSlot).catch(() => {});
+      return this.getStatus();
+    } finally {
+      this.uploading = false;
     }
-
-    const uploadSingle = async (filePath, originalName) => {
-      const bytes = fs.readFileSync(filePath);
-      const fd = new FormData();
-      fd.append('file', new Blob([bytes]), originalName);
-      fd.append('filename', originalName);
-      const res = await fetch(`${rvcUrl}/upload_file`, { method: 'POST', body: fd });
-      if (!res.ok) throw new Error(`Falha ao enviar ${originalName} para o motor RVC.`);
-      return originalName;
-    };
-
-    const uploadedPth = await uploadSingle(pthPath, pthOriginalName);
-    const filesPayload = [{ name: uploadedPth, kind: 'rvcModel', dir: '' }];
-
-    if (indexPath && indexOriginalName) {
-      const uploadedIdx = await uploadSingle(indexPath, indexOriginalName);
-      filesPayload.push({ name: uploadedIdx, kind: 'rvcIndex', dir: '' });
-    }
-
-    const loadForm = new FormData();
-    loadForm.append('voiceChangerType', 'RVC');
-    loadForm.append('slot', String(targetSlot));
-    loadForm.append('isSampleMode', 'false');
-    loadForm.append('sampleId', '');
-    loadForm.append('files', JSON.stringify(filesPayload));
-    loadForm.append('params', JSON.stringify({}));
-
-    const loadRes = await fetch(`${rvcUrl}/load_model`, { method: 'POST', body: loadForm });
-    if (!loadRes.ok) {
-      throw new Error(`Motor RVC não conseguiu carregar o modelo no slot ${targetSlot}.`);
-    }
-
-    await this.updateSetting('modelSlotIndex', targetSlot).catch(() => {});
-    return this.getStatus();
   }
 
   /**

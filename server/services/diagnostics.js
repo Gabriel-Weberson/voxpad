@@ -12,6 +12,8 @@ import {
 
 const VCREDIST_URL = 'https://aka.ms/vs/17/release/vc_redist.x64.exe';
 const WOKADA_RELEASES_URL = 'https://github.com/w-okada/voice-changer';
+const SYSTEM_ROOT = process.env.SystemRoot || 'C:\\Windows';
+const POWERSHELL_EXE = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 let cachedGpuInfo = null;
 let cachedGpuAt = 0;
@@ -26,14 +28,14 @@ function detectWindowsGpus() {
 
   return new Promise((resolve) => {
     execFile(
-      'powershell.exe',
+      POWERSHELL_EXE,
       [
         '-NoProfile',
         '-NonInteractive',
         '-Command',
         'Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json -Compress'
       ],
-      { windowsHide: true, timeout: 4000 },
+      { windowsHide: true, timeout: 4000, cwd: SYSTEM_ROOT },
       (err, stdout) => {
         if (err || !stdout) {
           resolve(cachedGpuInfo || []);

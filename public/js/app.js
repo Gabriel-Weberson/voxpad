@@ -3,6 +3,26 @@ import { SpatialRadar } from './radar-canvas.js';
 import { AudioTrimmer } from './audio-trimmer.js';
 
 const STORAGE_KEY = 'voxpad.prefs.v3';
+const VOXPAD_SESSION_TOKEN =
+  document.querySelector('meta[name="voxpad-token"]')?.getAttribute('content') || '';
+
+// Automatically attach the per-launch session token to same-origin /api and /media requests
+const _nativeFetch = window.fetch.bind(window);
+window.fetch = (input, init = {}) => {
+  const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url || '';
+  if (VOXPAD_SESSION_TOKEN && (rawUrl.startsWith('/api/') || rawUrl.startsWith('/media/'))) {
+    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+    if (!headers.has('X-VoxPad-Token')) {
+      headers.set('X-VoxPad-Token', VOXPAD_SESSION_TOKEN);
+    }
+    return _nativeFetch(input, { ...init, headers });
+  }
+  return _nativeFetch(input, init);
+};
+
+// Prevent unintended browser/Electron navigation when dragging files or URLs outside drop zones
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 const SPATIAL_LABELS = {
   normal: 'Normal',
@@ -305,11 +325,21 @@ function loadPrefs() {
   }
 }
 
+let uiPrefsSyncTimer = null;
+
 function savePrefs(patch) {
   state.prefs = { ...state.prefs, ...patch };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.prefs));
   } catch {}
+  clearTimeout(uiPrefsSyncTimer);
+  uiPrefsSyncTimer = setTimeout(() => {
+    fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uiPrefs: state.prefs })
+    }).catch(() => {});
+  }, 350);
 }
 
 // Navigation & Hamburger Drawer
@@ -624,14 +654,16 @@ function renderRvcUI() {
       const card = document.createElement('div');
       card.setAttribute('role', 'button');
       card.tabIndex = 0;
-      const isSelected = String(slot.slotIndex) === String(info.modelSlotIndex);
-      const isNumericSlot = /^\d+$/.test(String(slot.slotIndex));
+      const rawSlotStr = String(slot.slotIndex ?? '');
+      const isSelected = rawSlotStr === String(info.modelSlotIndex);
+      const isNumericSlot = /^\d+$/.test(rawSlotStr);
+      const safeSlotValue = isNumericSlot ? Number(rawSlotStr) : rawSlotStr;
       card.className = `model-card ${isSelected ? 'active' : ''}`;
       const icon = slot.voiceChangerType === 'Beatrice' ? '🗣️' : /\.onnx$/i.test(slot.modelFile || '') ? '⚡' : '🎙️';
       const displayName = slot.name || slot.modelFile.replace(/\.pth$/i, '');
       card.innerHTML = `
         <div class="model-card-top">
-          <span class="state-badge ${isSelected ? 'state-ok' : 'state-neutral'}">${isSelected ? 'ATIVA' : `Slot ${slot.slotIndex}`}</span>
+          <span class="state-badge ${isSelected ? 'state-ok' : 'state-neutral'}">${isSelected ? 'ATIVA' : `Slot ${escapeHtml(rawSlotStr)}`}</span>
           <span class="model-card-actions">
             ${isNumericSlot ? '<button type="button" class="btn-icon model-manage-btn" title="Renomear ou excluir modelo" aria-label="Gerenciar modelo">⚙</button>' : ''}
             <span>${icon}</span>
@@ -646,7 +678,7 @@ function renderRvcUI() {
           openRvcModelModal(slot);
           return;
         }
-        selectRvcModelSlot(slot.slotIndex, displayName);
+        selectRvcModelSlot(safeSlotValue, displayName);
       });
       el.rvcModelsGrid.appendChild(card);
     }
@@ -1449,7 +1481,8 @@ function renderPads() {
   for (const pad of filtered) {
     const card = document.createElement('div');
     card.className = 'pad-card';
-    card.style.setProperty('--pad-color', pad.color || '#8b5cf6');
+    const safeColor = typeof pad.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(pad.color) ? pad.color : '#8b5cf6';
+    card.style.setProperty('--pad-color', safeColor);
     card.dataset.padId = pad.id;
 
     const spatialLabel = SPATIAL_LABELS[pad.spatialMode] || 'Normal';
@@ -1810,7 +1843,8 @@ function closeEditModal() {
 
 // SSE Global Hotkeys
 function connectEventStream() {
-  const es = new EventSource('/api/events');
+  const qs = VOXPAD_SESSION_TOKEN ? `?token=${encodeURIComponent(VOXPAD_SESSION_TOKEN)}` : '';
+  const es = new EventSource(`/api/events${qs}`);
   es.addEventListener('connected', (ev) => syncHotkeysUI(JSON.parse(ev.data || '{}').hotkeys));
   es.addEventListener('hotkey-status', (ev) => syncHotkeysUI(JSON.parse(ev.data || '{}')));
   es.addEventListener('hotkey', (ev) => {
@@ -2601,14 +2635,23 @@ el.btnSysOpenDataDir?.addEventListener('click', async () => {
   }
 });
 
-el.btnSysExportBackup?.addEventListener('click', () => {
-  const a = document.createElement('a');
-  a.href = '/api/system/backup';
-  a.download = 'voxpad-backup.json';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  showToast('Backup exportado (voxpad-backup.json)!');
+el.btnSysExportBackup?.addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/system/backup');
+    if (!res.ok) throw new Error('Falha ao gerar arquivo de backup.');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'voxpad-backup.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    showToast('Backup exportado (voxpad-backup.json)!');
+  } catch (err) {
+    showToast(err.message);
+  }
 });
 
 el.btnSysImportBackup?.addEventListener('click', () => {
@@ -2711,6 +2754,13 @@ el.btnDeletePad.addEventListener('click', async () => {
 
 // Boot
 async function boot() {
+  await Promise.all([loadLibrary(), loadVoices(), loadSystemInfo(), loadSystemDiagnostics()]);
+
+  // Hydrate preferences from server-side library.json so ephemeral Electron ports never lose user choices
+  if (state.serverSettings?.uiPrefs && typeof state.serverSettings.uiPrefs === 'object') {
+    state.prefs = { ...state.serverSettings.uiPrefs, ...state.prefs };
+  }
+
   // Restore saved volume sliders if present
   if (typeof state.prefs.virtualVol === 'number') {
     el.rangeVirtualVol.value = String(state.prefs.virtualVol);
@@ -2730,7 +2780,6 @@ async function boot() {
   syncMonitorUI();
   setSpatialMode('normal');
 
-  await Promise.all([loadLibrary(), loadVoices(), loadSystemInfo(), loadSystemDiagnostics()]);
   await refreshDevices().catch(() => {});
   await ensureAudioReady({ silent: true }).catch(() => syncAudioEngineUI());
 

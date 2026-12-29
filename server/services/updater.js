@@ -10,6 +10,22 @@ const PACKAGE_JSON_PATH = path.join(PROJECT_ROOT, 'package.json');
 
 const DEFAULT_REPO = 'Gabriel-Weberson/voxpad';
 const DEFAULT_BRANCH = 'main';
+const SYSTEM_ROOT = process.env.SystemRoot || 'C:\\Windows';
+const POWERSHELL_EXE = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const ALLOWED_GITHUB_DOWNLOAD_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com'
+]);
+
+function isAllowedGithubDownloadUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && ALLOWED_GITHUB_DOWNLOAD_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 function readPackageMeta() {
   try {
@@ -283,12 +299,11 @@ async function applyPortableExeUpdate({ downloadUrl, assetName, portableExePath,
   if (process.platform !== 'win32') {
     throw new Error('A atualização automática do executável portátil está disponível apenas no Windows.');
   }
-  if (!downloadUrl || !portableExePath) {
-    throw new Error('Executável de atualização não disponível para download direto.');
+  if (!downloadUrl || !portableExePath || !isAllowedGithubDownloadUrl(downloadUrl)) {
+    throw new Error('Executável de atualização não disponível em URL oficial segura do GitHub.');
   }
 
-  const updateDir = path.join(os.tmpdir(), 'voxpad-update');
-  fs.mkdirSync(updateDir, { recursive: true });
+  const updateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'voxpad-update-'));
   const safeAsset = path.basename(assetName || 'VoxPad-Update-Portable.exe').replace(/[^a-zA-Z0-9._-]/g, '_');
   const downloadedPath = path.join(updateDir, safeAsset);
 
@@ -299,6 +314,9 @@ async function applyPortableExeUpdate({ downloadUrl, assetName, portableExePath,
   if (!resp.ok) {
     throw new Error(`Falha ao baixar a atualização do GitHub (HTTP ${resp.status}).`);
   }
+  if (!isAllowedGithubDownloadUrl(resp.url)) {
+    throw new Error('Redirecionamento inesperado fora dos domínios oficiais do GitHub.');
+  }
 
   const bytes = Buffer.from(await resp.arrayBuffer());
   if (bytes.length < 1024 * 1024 || bytes[0] !== 0x4d || bytes[1] !== 0x5a) {
@@ -308,29 +326,37 @@ async function applyPortableExeUpdate({ downloadUrl, assetName, portableExePath,
 
   const targetDir = path.dirname(portableExePath);
   const targetExe = path.join(targetDir, safeAsset);
-  const psScriptPath = path.join(updateDir, 'apply-update.ps1');
-  const esc = (p) => String(p).replace(/'/g, "''");
-
-  const psScript = `
-$pidToWait = ${process.pid}
-for ($i = 0; $i -lt 60; $i++) {
-  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }
-  Start-Sleep -Milliseconds 500
-}
-Start-Sleep -Milliseconds 600
-Copy-Item -LiteralPath '${esc(downloadedPath)}' -Destination '${esc(targetExe)}' -Force
-if ('${esc(portableExePath)}'.ToLowerInvariant() -ne '${esc(targetExe)}'.ToLowerInvariant()) {
-  Remove-Item -LiteralPath '${esc(portableExePath)}' -Force -ErrorAction SilentlyContinue
-}
-Start-Process -FilePath '${esc(targetExe)}'
-Remove-Item -LiteralPath '${esc(downloadedPath)}' -Force -ErrorAction SilentlyContinue
-`;
-  fs.writeFileSync(psScriptPath, psScript, 'utf8');
+  const psScript = [
+    '$pidToWait = [int]$env:VOXPAD_UPD_PID',
+    'for ($i = 0; $i -lt 60; $i++) {',
+    '  if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }',
+    '  Start-Sleep -Milliseconds 500',
+    '}',
+    'Start-Sleep -Milliseconds 600',
+    'Copy-Item -LiteralPath $env:VOXPAD_UPD_SRC -Destination $env:VOXPAD_UPD_DST -Force',
+    'if ($env:VOXPAD_UPD_OLD.ToLowerInvariant() -ne $env:VOXPAD_UPD_DST.ToLowerInvariant()) {',
+    '  Remove-Item -LiteralPath $env:VOXPAD_UPD_OLD -Force -ErrorAction SilentlyContinue',
+    '}',
+    'Start-Process -FilePath $env:VOXPAD_UPD_DST',
+    'Remove-Item -LiteralPath $env:VOXPAD_UPD_SRC -Force -ErrorAction SilentlyContinue'
+  ].join('\r\n');
 
   const child = spawn(
-    'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', psScriptPath],
-    { detached: true, stdio: 'ignore', windowsHide: true }
+    POWERSHELL_EXE,
+    ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(psScript, 'utf16le').toString('base64')],
+    {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      cwd: SYSTEM_ROOT,
+      env: {
+        ...process.env,
+        VOXPAD_UPD_PID: String(process.pid),
+        VOXPAD_UPD_SRC: downloadedPath,
+        VOXPAD_UPD_DST: targetExe,
+        VOXPAD_UPD_OLD: portableExePath
+      }
+    }
   );
   child.unref();
 

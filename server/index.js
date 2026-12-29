@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { configureDataDir, getDataPaths, initStore, loadLibrary, saveLibrary, updateSettings } from './services/store.js';
@@ -15,6 +17,28 @@ import { launchOfficialVbCableInstaller } from './services/vbcable-installer.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
+const INDEX_HTML_PATH = path.join(PUBLIC_DIR, 'index.html');
+const SYSTEM_ROOT = process.env.SystemRoot || 'C:\\Windows';
+
+const CSP_HEADER = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "media-src 'self' blob:",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'"
+].join('; ');
+
+function safeTokenEquals(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 /**
  * Starts the VoxPad local HTTP/SSE backend.
@@ -34,13 +58,81 @@ export async function startVoxPadServer({
   initStore();
 
   const { presetsDir, soundsDir } = getDataPaths();
+  const sessionToken = crypto.randomBytes(32).toString('hex');
+  const indexHtmlTemplate = fs.readFileSync(INDEX_HTML_PATH, 'utf-8');
+  const indexHtmlWithToken = indexHtmlTemplate.replace(
+    '</head>',
+    `  <meta name="voxpad-token" content="${sessionToken}" />\n</head>`
+  );
+
+  let boundPort = port;
   const app = express();
+  app.disable('x-powered-by');
+
+  // Global security headers (anti-clickjacking, CSP, MIME sniffing)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', CSP_HEADER);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
+
+  // Strict Host allowlist (blocks DNS rebinding) and Origin/Sec-Fetch-Site validation (blocks CSRF)
+  app.use((req, res, next) => {
+    const allowedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`]);
+    const host = String(req.headers.host || '').toLowerCase();
+    if (!allowedHosts.has(host)) {
+      return res.status(403).json({ error: 'Host não autorizado.' });
+    }
+
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+      const allowedOrigins = new Set([`http://127.0.0.1:${boundPort}`, `http://localhost:${boundPort}`]);
+      if (!allowedOrigins.has(String(origin).toLowerCase())) {
+        return res.status(403).json({ error: 'Origem cross-origin bloqueada.' });
+      }
+    }
+
+    const fetchSite = req.headers['sec-fetch-site'];
+    if (fetchSite !== undefined && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+      return res.status(403).json({ error: 'Requisição cross-site bloqueada.' });
+    }
+
+    return next();
+  });
+
+  // Require per-launch cryptographic session token for all /api and /media routes
+  const requireSessionToken = (req, res, next) => {
+    const headerToken = req.headers['x-voxpad-token'];
+    const queryToken = req.path === '/events' ? req.query?.token : undefined;
+    const provided = typeof headerToken === 'string' ? headerToken : typeof queryToken === 'string' ? queryToken : '';
+    if (!safeTokenEquals(provided, sessionToken)) {
+      return res.status(401).json({ error: 'Token de sessão ausente ou inválido.' });
+    }
+    return next();
+  };
+
+  app.use('/api', requireSessionToken);
+  app.use('/media', requireSessionToken);
+
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/media/presets', express.static(presetsDir));
   app.use('/media/sounds', express.static(soundsDir));
+
+  // Serve index.html with injected per-launch session token (never cached)
+  const serveIndex = (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(indexHtmlWithToken);
+  };
+  app.get('/', serveIndex);
+  app.get('/index.html', serveIndex);
+
   app.use(
     express.static(PUBLIC_DIR, {
+      index: false,
       setHeaders: (res) => {
         res.setHeader('Cache-Control', 'no-store');
       }
@@ -192,7 +284,8 @@ export async function startVoxPadServer({
       if (typeof systemHooks?.openDataFolder === 'function') {
         await systemHooks.openDataFolder();
       } else if (process.platform === 'win32') {
-        spawn('explorer.exe', [activeDataDir], { detached: true, stdio: 'ignore' }).unref();
+        const explorerExe = path.join(SYSTEM_ROOT, 'explorer.exe');
+        spawn(explorerExe, [activeDataDir], { detached: true, stdio: 'ignore', cwd: SYSTEM_ROOT }).unref();
       }
       res.json({ ok: true, dataDir: activeDataDir });
     } catch (err) {
@@ -312,11 +405,13 @@ export async function startVoxPadServer({
 
   const addr = server.address();
   const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+  boundPort = actualPort;
   refreshHotkeys();
 
   return {
     port: actualPort,
     url: `http://127.0.0.1:${actualPort}`,
+    sessionToken,
     broadcastEvent,
     refreshHotkeys,
     stop: async () => {
@@ -339,11 +434,17 @@ const isDirectRun =
   process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 
 if (isDirectRun) {
-  startVoxPadServer().then(({ port, stop }) => {
+  const shouldOpenBrowser = process.argv.includes('--open');
+  startVoxPadServer().then(({ url, stop }) => {
     console.log(`\n================================================`);
-    console.log(`  VoxPad 3.0 rodando em: http://localhost:${port}`);
+    console.log(`  VoxPad 3.0 rodando em: ${url}`);
     console.log(`  Pressione Ctrl+C para encerrar.`);
     console.log(`================================================\n`);
+
+    if (shouldOpenBrowser && process.platform === 'win32') {
+      const cmdExe = path.join(SYSTEM_ROOT, 'System32', 'cmd.exe');
+      execFile(cmdExe, ['/c', 'start', '', url], { windowsHide: true, cwd: SYSTEM_ROOT }, () => {});
+    }
 
     const shutdown = () => stop().then(() => process.exit(0));
     process.on('SIGINT', shutdown);

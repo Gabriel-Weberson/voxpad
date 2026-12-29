@@ -35,8 +35,15 @@ describe('VoxPad Backend API & Core Services', () => {
   let tmpDir;
   let srv;
   let base;
+  let authHeaders;
   let loginState = false;
   let openedFolder = false;
+
+  const apiFetch = (urlPath, init = {}) => {
+    const headers = new Headers(init.headers || {});
+    headers.set('X-VoxPad-Token', srv.sessionToken);
+    return fetch(`${base}${urlPath}`, { ...init, headers });
+  };
 
   before(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'voxpad-test-'));
@@ -59,6 +66,7 @@ describe('VoxPad Backend API & Core Services', () => {
       }
     });
     base = `http://127.0.0.1:${srv.port}`;
+    authHeaders = { 'X-VoxPad-Token': srv.sessionToken };
   });
 
   after(async () => {
@@ -66,8 +74,24 @@ describe('VoxPad Backend API & Core Services', () => {
     if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('rejects unauthenticated /api requests and cross-origin CSRF attempts', async () => {
+    const noToken = await fetch(`${base}/api/sounds`);
+    assert.equal(noToken.status, 401);
+
+    const badOrigin = await fetch(`${base}/api/sounds`, {
+      headers: { ...authHeaders, Origin: 'https://evil.example' }
+    });
+    assert.equal(badOrigin.status, 403);
+
+    const htmlRes = await fetch(`${base}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.ok(html.includes(`content="${srv.sessionToken}"`));
+    assert.equal(htmlRes.headers.get('x-frame-options'), 'DENY');
+  });
+
   it('loads initial library with default presets and settings', async () => {
-    const res = await fetch(`${base}/api/sounds`);
+    const res = await apiFetch('/api/sounds');
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.ok(Array.isArray(data.pads) && data.pads.length >= 6);
@@ -77,14 +101,14 @@ describe('VoxPad Backend API & Core Services', () => {
   });
 
   it('creates and deletes custom categories while rejecting reserved name "Todos"', async () => {
-    const bad = await fetch(`${base}/api/sounds/categories`, {
+    const bad = await apiFetch('/api/sounds/categories', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Todos' })
     });
     assert.equal(bad.status, 400);
 
-    const created = await fetch(`${base}/api/sounds/categories`, {
+    const created = await apiFetch('/api/sounds/categories', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'TestesCI' })
@@ -93,31 +117,33 @@ describe('VoxPad Backend API & Core Services', () => {
     const createdJson = await created.json();
     assert.ok(createdJson.categories.includes('TestesCI'));
 
-    const deleted = await fetch(`${base}/api/sounds/categories/TestesCI`, { method: 'DELETE' });
+    const deleted = await apiFetch('/api/sounds/categories/TestesCI', { method: 'DELETE' });
     assert.equal(deleted.status, 200);
     const delJson = await deleted.json();
     assert.ok(!delJson.categories.includes('TestesCI'));
   });
 
   it('persists custom global hotkeys and app behavior settings', async () => {
-    const res = await fetch(`${base}/api/settings`, {
+    const res = await apiFetch('/api/settings', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        stopAllHotkey: 'F9',
+        stopAllHotkey: 'Ctrl+Alt+F9',
         toggleVoiceHotkey: 'Ctrl+Alt+V',
         toggleMicHotkey: 'Ctrl+Alt+M',
         minimizeToTrayOnClose: false,
-        startMinimized: true
+        startMinimized: true,
+        uiPrefs: { monitorOutId: 'test-headset' }
       })
     });
     assert.equal(res.status, 200);
     const json = await res.json();
-    assert.equal(json.settings.stopAllHotkey, 'F9');
+    assert.equal(json.settings.stopAllHotkey, 'Ctrl+Alt+F9');
     assert.equal(json.settings.toggleVoiceHotkey, 'Ctrl+Alt+V');
     assert.equal(json.settings.toggleMicHotkey, 'Ctrl+Alt+M');
     assert.equal(json.settings.minimizeToTrayOnClose, false);
     assert.equal(json.settings.startMinimized, true);
+    assert.equal(json.settings.uiPrefs.monitorOutId, 'test-headset');
   });
 
   it('uploads, re-trims (PUT /audio), updates, and deletes a soundpad item', async () => {
@@ -129,7 +155,7 @@ describe('VoxPad Backend API & Core Services', () => {
     fd1.append('spatialMode', 'normal');
     fd1.append('volume', '1');
 
-    const up = await fetch(`${base}/api/sounds/upload`, { method: 'POST', body: fd1 });
+    const up = await apiFetch('/api/sounds/upload', { method: 'POST', body: fd1 });
     assert.equal(up.status, 201);
     const pad = await up.json();
     assert.ok(pad.id);
@@ -137,7 +163,7 @@ describe('VoxPad Backend API & Core Services', () => {
     const wav2 = createSilentWavBuffer(0.1);
     const fd2 = new FormData();
     fd2.append('audio', new Blob([wav2], { type: 'audio/wav' }), 'sample-trimmed.wav');
-    const trim = await fetch(`${base}/api/sounds/${encodeURIComponent(pad.id)}/audio`, {
+    const trim = await apiFetch(`/api/sounds/${encodeURIComponent(pad.id)}/audio`, {
       method: 'PUT',
       body: fd2
     });
@@ -145,26 +171,26 @@ describe('VoxPad Backend API & Core Services', () => {
     const trimmed = await trim.json();
     assert.notEqual(trimmed.filename, pad.filename);
 
-    const del = await fetch(`${base}/api/sounds/${encodeURIComponent(pad.id)}`, { method: 'DELETE' });
+    const del = await apiFetch(`/api/sounds/${encodeURIComponent(pad.id)}`, { method: 'DELETE' });
     assert.equal(del.status, 200);
   });
 
   it('exposes system info, diagnostics, autostart, open folder, and backup/restore', async () => {
-    const infoRes = await fetch(`${base}/api/system/info`);
+    const infoRes = await apiFetch('/api/system/info');
     assert.equal(infoRes.status, 200);
     const info = await infoRes.json();
     assert.equal(info.isDesktop, true);
     assert.equal(info.canAutostart, true);
     assert.equal(info.openAtLogin, false);
 
-    const diagRes = await fetch(`${base}/api/system/diagnostics`);
+    const diagRes = await apiFetch('/api/system/diagnostics');
     assert.equal(diagRes.status, 200);
     const diag = await diagRes.json();
     assert.ok(diag.recommendation && diag.recommendation.backend);
     assert.ok(typeof diag.ramGb === 'number' && diag.ramGb > 0);
     assert.ok(diag.vcRedist && typeof diag.vcRedist.installed === 'boolean');
 
-    const autoRes = await fetch(`${base}/api/system/autostart`, {
+    const autoRes = await apiFetch('/api/system/autostart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ openAtLogin: true })
@@ -173,34 +199,34 @@ describe('VoxPad Backend API & Core Services', () => {
     assert.equal((await autoRes.json()).openAtLogin, true);
     assert.equal(loginState, true);
 
-    const openRes = await fetch(`${base}/api/system/open-data-folder`, { method: 'POST' });
+    const openRes = await apiFetch('/api/system/open-data-folder', { method: 'POST' });
     assert.equal(openRes.status, 200);
     assert.equal(openedFolder, true);
 
-    const bakRes = await fetch(`${base}/api/system/backup`);
+    const bakRes = await apiFetch('/api/system/backup');
     assert.equal(bakRes.status, 200);
     const backup = await bakRes.json();
     assert.equal(backup.app, 'VoxPad');
-    assert.equal(backup.settings.stopAllHotkey, 'F9');
+    assert.equal(backup.settings.stopAllHotkey, 'Ctrl+Alt+F9');
 
-    await fetch(`${base}/api/settings`, {
+    await apiFetch('/api/settings', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stopAllHotkey: 'F10' })
+      body: JSON.stringify({ stopAllHotkey: 'Ctrl+Alt+F10' })
     });
 
     backup.categories = [...new Set([...backup.categories, 'BackupRestored'])];
-    const restoreRes = await fetch(`${base}/api/system/restore-backup`, {
+    const restoreRes = await apiFetch('/api/system/restore-backup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(backup)
     });
     assert.equal(restoreRes.status, 200);
     const restored = await restoreRes.json();
-    assert.equal(restored.settings.stopAllHotkey, 'F9');
+    assert.equal(restored.settings.stopAllHotkey, 'Ctrl+Alt+F9');
     assert.ok(restored.categories.includes('BackupRestored'));
 
-    const invalidRes = await fetch(`${base}/api/system/restore-backup`, {
+    const invalidRes = await apiFetch('/api/system/restore-backup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ invalid: true })
@@ -209,7 +235,7 @@ describe('VoxPad Backend API & Core Services', () => {
   });
 
   it('lists the 6 curated PT-BR neural TTS voices', async () => {
-    const res = await fetch(`${base}/api/tts/voices`);
+    const res = await apiFetch('/api/tts/voices');
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.voices.length, 6);
@@ -240,7 +266,7 @@ describe('RVC Bridge Self-Healing & Executable Resolution', () => {
     if (fakeRvcRoot) fs.rmSync(fakeRvcRoot, { recursive: true, force: true });
   });
 
-  it('resolves MMVCServerSIO.exe both directly and 1 subfolder deep', () => {
+  it('resolves MMVCServerSIO.exe both directly and 1 subfolder deep while rejecting UNC paths', () => {
     const fromParent = resolveRvcExecutable(fakeRvcRoot);
     assert.ok(fromParent);
     assert.equal(path.basename(fromParent.exe), 'MMVCServerSIO.exe');
@@ -248,6 +274,8 @@ describe('RVC Bridge Self-Healing & Executable Resolution', () => {
     const fromDirect = resolveRvcExecutable(fromParent.dir);
     assert.ok(fromDirect);
     assert.equal(fromDirect.dir, fromParent.dir);
+
+    assert.equal(resolveRvcExecutable('\\\\evil-server\\share\\rvc'), null);
   });
 
   it('detects truncated rmvpe.pt and falls back safely to rmvpe_onnx', () => {
