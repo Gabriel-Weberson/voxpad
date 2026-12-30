@@ -12,9 +12,10 @@ const RVC_STDOUT_LOG = path.join(os.tmpdir(), 'voxpad-rvc-stdout.log');
 const RVC_STDERR_LOG = path.join(os.tmpdir(), 'voxpad-rvc-stderr.log');
 const RVC_PID_FILE = path.join(os.tmpdir(), 'voxpad-rvc.pid');
 
-const ALLOWED_RVC_SETTINGS = new Set([
+export const ALLOWED_RVC_SETTINGS = new Set([
   'serverAudioStated',
   'enableServerAudio',
+  'exclusiveMode',
   'passThrough',
   'modelSlotIndex',
   'tran',
@@ -916,7 +917,9 @@ export class RvcBridge {
   }
 
   async _updateManyInternal(settingsObj) {
-    const rawEntries = Object.entries(settingsObj || {}).filter(([, v]) => v !== undefined && v !== null);
+    const rawEntries = Object.entries(settingsObj || {})
+      .filter(([k, v]) => ALLOWED_RVC_SETTINGS.has(k) && v !== undefined && v !== null)
+      .slice(0, 24);
     if (rawEntries.length === 0) {
       return this.normalizeInfo(await this.fetchInfo(2500));
     }

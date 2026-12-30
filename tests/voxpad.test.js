@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startVoxPadServer } from '../server/index.js';
 import {
+  ALLOWED_RVC_SETTINGS,
   isValidPyTorchZip,
   resolveRvcExecutable,
   resolveSafeF0Detector
@@ -292,6 +293,25 @@ describe('RVC Bridge Self-Healing & Executable Resolution', () => {
     fs.writeFileSync(ptPath, validZip);
     assert.equal(isValidPyTorchZip(ptPath), true);
     assert.equal(resolveSafeF0Detector(nested, 'rmvpe'), 'rmvpe');
+  });
+
+  it('includes all required RVC/Beatrice/WASAPI keys (including exclusiveMode) in ALLOWED_RVC_SETTINGS', () => {
+    const required = [
+      'exclusiveMode',
+      'dstId',
+      'silentThreshold',
+      'serverInputAudioGain',
+      'serverOutputAudioGain',
+      'serverMonitorAudioGain',
+      'serverInputAudioSampleRate',
+      'serverOutputAudioSampleRate',
+      'serverMonitorAudioSampleRate',
+      'serverAudioSampleRate',
+      'serverAudioStated'
+    ];
+    for (const key of required) {
+      assert.ok(ALLOWED_RVC_SETTINGS.has(key), `Missing ${key} in ALLOWED_RVC_SETTINGS`);
+    }
   });
 });
 

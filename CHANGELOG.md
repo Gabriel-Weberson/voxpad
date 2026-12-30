@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes do **VoxPad** são documentadas neste arquivo seguindo o padrão [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [3.1.1] - 2026-12-30
+
+### Corrigido
+* Adiciona `exclusiveMode` à allowlist `ALLOWED_RVC_SETTINGS` em `server/services/rvc-bridge.js`, corrigindo o erro `"Configuração RVC não permitida: exclusiveMode"` ao ativar a Voz IA ou trocar dispositivos WASAPI.
+* Restaura o subtítulo padrão do painel da Voz IA assim que o motor entra em estado `MOTOR PRONTO` / `VOZ ATIVA AO VIVO`.
+
 ## [3.1.0] - 2026-12-29
 
 ### Adicionado

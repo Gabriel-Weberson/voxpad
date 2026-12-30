@@ -492,6 +492,8 @@ function renderRvcUI() {
   el.dockRvcLabel.textContent = isLive ? '✨ VOZ IA: ON' : starting ? '✨ VOZ IA: INICIANDO...' : '✨ VOZ IA: OFF';
 
   // Hero card
+  const defaultHeroSub =
+    'Transforme sua voz ao vivo usando sua GPU (CUDA / DirectML) ou CPU. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz nas calls e jogos.';
   el.rvcHeroCard.classList.toggle('voice-live', isLive);
   if (isLive) {
     el.rvcEngineBadge.className = 'state-badge state-ok';
@@ -499,12 +501,14 @@ function renderRvcUI() {
     el.btnRvcMasterToggle.disabled = false;
     el.btnRvcMasterToggle.className = 'btn btn-voice-big on';
     el.btnRvcMasterToggle.textContent = '■ DESATIVAR VOZ IA';
+    el.rvcHeroSub.textContent = defaultHeroSub;
   } else if (connected) {
     el.rvcEngineBadge.className = 'state-badge state-cyan';
     el.rvcEngineBadge.textContent = 'MOTOR PRONTO';
     el.btnRvcMasterToggle.disabled = false;
     el.btnRvcMasterToggle.className = 'btn btn-voice-big off';
     el.btnRvcMasterToggle.textContent = '▶ ATIVAR VOZ IA';
+    el.rvcHeroSub.textContent = defaultHeroSub;
   } else if (starting) {
     el.rvcEngineBadge.className = 'state-badge state-warn';
     el.rvcEngineBadge.textContent = 'INICIANDO MOTOR...';
@@ -523,7 +527,7 @@ function renderRvcUI() {
     if (state.rvc.lastError) {
       el.rvcHeroSub.textContent = `Aviso: ${state.rvc.lastError}`;
     } else {
-      el.rvcHeroSub.textContent = 'Transforme sua voz ao vivo usando sua GPU (CUDA / DirectML) ou CPU. Ao ativar, seu microfone normal é silenciado automaticamente para nunca duplicar voz nas calls e jogos.';
+      el.rvcHeroSub.textContent = defaultHeroSub;
     }
   }
 
