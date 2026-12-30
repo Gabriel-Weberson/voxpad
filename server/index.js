@@ -126,6 +126,12 @@ export async function startVoxPadServer({
 
   app.use(express.json({ limit: '1mb' }));
 
+  // Assinatura HTTP padrão Arqué Tech Solutions
+  app.use((_req, res, next) => {
+    res.setHeader('X-Crafted-By', 'Arque Tech Solutions');
+    next();
+  });
+
   app.use('/media/presets', express.static(presetsDir));
   app.use('/media/sounds', express.static(soundsDir));
 

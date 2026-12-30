@@ -1,7 +1,8 @@
 {
   "name": "voxpad",
   "version": "3.1.1",
-  "author": "Gabriel Weberson <Gabrielweberson@gmail.com>",
+  "author": "Gabriel Weberson — Arqué Tech Solutions <Gabrielweberson@gmail.com> (https://instagram.com/arque.tech)",
+  "homepage": "https://github.com/Gabriel-Weberson/voxpad",
   "repository": {
     "type": "git",
     "url": "https://github.com/Gabriel-Weberson/voxpad.git"
@@ -22,7 +23,7 @@
   "build": {
     "appId": "com.gabrielweberson.voxpad",
     "productName": "VoxPad",
-    "copyright": "Copyright © 2026 Gabriel Weberson",
+    "copyright": "Copyright © 2026 Gabriel Weberson — Arqué Tech Solutions",
     "directories": {
       "output": "dist",
       "buildResources": "build"

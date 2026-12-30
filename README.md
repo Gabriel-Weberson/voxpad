@@ -214,6 +214,6 @@ Consulte o histórico detalhado de mudanças em [CHANGELOG.md](./CHANGELOG.md).
 
 ## Autoria e Licença
 
-Desenvolvido por **Gabriel Weberson**.
+Desenvolvido por **Gabriel Weberson** — [Arqué Tech Solutions](https://instagram.com/arque.tech).
 
-Distribuído sob os termos descritos em [LICENSE](./LICENSE).
+Distribuído sob a licença **MIT** — consulte [LICENSE](./LICENSE).

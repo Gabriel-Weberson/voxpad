@@ -1,0 +1,9 @@
+/* TEAM */
+Developer: Gabriel Weberson — Arqué Tech Solutions
+Instagram: @arque.tech
+Location: Campina Grande, PB, Brasil
+
+/* SOFTWARE */
+Product: VoxPad
+Stack: Electron 35, Node.js (ESM), Express 5, Web Audio API, Pure CSS, HTML5 Canvas
+Repository: https://github.com/Gabriel-Weberson/voxpad
